@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     SHALOM_API_TOKEN: Optional[SecretStr] = None
 
 settings = Settings()
-app = FastAPI(title="API Rastreo Shalom", version="1.0.0")
+app = FastAPI(title="API Rastreo Shalom", version="1.0.1")
 cache_envios = TTLCache(maxsize=1000, ttl=900)
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
@@ -79,3 +79,34 @@ async def rastrear_paquete(response: Response, orden: str = Query(..., min_lengt
 async def rastrear_paquete_post(req: RastreoRequest, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return await ejecutar_rastreo(req)
+
+
+@app.get("/")
+@app.head("/", include_in_schema=False)
+def home():
+    return {
+        "estado": "en línea",
+        "servicio": "API Rastreo Shalom",
+        "docs": "/docs"
+    }
+
+
+class ConsultaShalom(BaseModel):
+    numero_orden: str = Field(min_length=4, max_length=100)
+    codigo: str = Field(min_length=2, max_length=100)
+    forzar_actualizacion: bool = False
+
+    @field_validator("numero_orden", "codigo", mode="before")
+    @classmethod
+    def normalizar(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+@app.post("/rastrear", response_model=RastreoResponse, dependencies=[Depends(verificar_api_key)])
+async def rastrear_envio(datos: ConsultaShalom, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return await ejecutar_rastreo(RastreoRequest(
+        orden=datos.numero_orden,
+        codigo=datos.codigo,
+        forzar_actualizacion=datos.forzar_actualizacion
+    ))
