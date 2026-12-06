@@ -99,14 +99,14 @@ def rastrear(p: Pedido):
 def resultados(job_id: str):
     job = JOBS.get(job_id)
     if not job:
-        raise HTTPException(404, "Pedido no encontrado")
-    items = [ITEMS[i] for i in job["items"]]
+        raise HTTPException(404, "Pedido no encontrado (puede haber expirado)")
+    items = [ITEMS[i] for i in job["items"] if i in ITEMS]
     cuenta = {"pendiente": 0, "en_proceso": 0, "listo": 0, "error": 0}
     for it in items:
         cuenta[it["estado"]] += 1
     return {
         "job_id": job_id,
-        "terminado": cuenta["pendiente"] == 0 and cuenta["en_proceso"] == 0,
+        "terminado": cuenta["pendiente"] + cuenta["en_proceso"] == 0,
         "resumen": cuenta,
         "envios": [
             {
@@ -122,13 +122,13 @@ def resultados(job_id: str):
 
 
 @app.get("/worker/pendientes", dependencies=[Depends(auth_worker)])
-def worker_pendientes(limite: int = Query(10, ge=1, le=200)):
+def worker_pendientes(limite: int = Query(5, ge=1, le=20)):
     ahora = time.time()
     salida = []
     for it in ITEMS.values():
         if len(salida) >= limite:
             break
-        trabado = it["estado"] == "en_proceso" and ahora - it["tomado"] >= TIEMPO_EN_PROCESO
+        trabado = it["estado"] == "en_proceso" and ahora - it["tomado"] > TIEMPO_EN_PROCESO
         if it["estado"] == "pendiente" or trabado:
             it["estado"] = "en_proceso"
             it["tomado"] = ahora
@@ -149,6 +149,5 @@ def worker_resultado(r: Resultado):
         it["error"] = None
     else:
         it["estado"] = "error"
-        it["resultado"] = None
-        it["error"] = r.error or "Error de rastreo"
+        it["error"] = r.error or "Error desconocido"
     return {"ok": True}
