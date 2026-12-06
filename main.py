@@ -89,3 +89,66 @@ def rastrear(p: Pedido):
             "resultado": None,
             "error": None,
             "tomado": 0,
+        }
+        ids.append(iid)
+    JOBS[job_id] = {"creado": time.time(), "items": ids}
+    return {"job_id": job_id, "total": len(ids)}
+
+
+@app.get("/resultados/{job_id}", dependencies=[Depends(auth_cliente)])
+def resultados(job_id: str):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Pedido no encontrado")
+    items = [ITEMS[i] for i in job["items"]]
+    cuenta = {"pendiente": 0, "en_proceso": 0, "listo": 0, "error": 0}
+    for it in items:
+        cuenta[it["estado"]] += 1
+    return {
+        "job_id": job_id,
+        "terminado": cuenta["pendiente"] == 0 and cuenta["en_proceso"] == 0,
+        "resumen": cuenta,
+        "envios": [
+            {
+                "numero_orden": it["numero_orden"],
+                "codigo_orden": it["codigo_orden"],
+                "estado": it["estado"],
+                "resultado": it["resultado"],
+                "error": it["error"],
+            }
+            for it in items
+        ],
+    }
+
+
+@app.get("/worker/pendientes", dependencies=[Depends(auth_worker)])
+def worker_pendientes(limite: int = Query(10, ge=1, le=200)):
+    ahora = time.time()
+    salida = []
+    for it in ITEMS.values():
+        if len(salida) >= limite:
+            break
+        trabado = it["estado"] == "en_proceso" and ahora - it["tomado"] >= TIEMPO_EN_PROCESO
+        if it["estado"] == "pendiente" or trabado:
+            it["estado"] = "en_proceso"
+            it["tomado"] = ahora
+            salida.append(
+                {"id": it["id"], "numero_orden": it["numero_orden"], "codigo_orden": it["codigo_orden"]}
+            )
+    return {"envios": salida}
+
+
+@app.post("/worker/resultado", dependencies=[Depends(auth_worker)])
+def worker_resultado(r: Resultado):
+    it = ITEMS.get(r.id)
+    if not it:
+        raise HTTPException(404, "Envío no encontrado")
+    if r.ok:
+        it["estado"] = "listo"
+        it["resultado"] = r.resultado
+        it["error"] = None
+    else:
+        it["estado"] = "error"
+        it["resultado"] = None
+        it["error"] = r.error or "Error de rastreo"
+    return {"ok": True}
