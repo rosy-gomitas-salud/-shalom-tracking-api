@@ -1,112 +1,91 @@
-import hashlib
-import hmac
-import json
-from typing import Any, Optional
-from fastapi import FastAPI, HTTPException, Query, Security, Depends, Response
-from fastapi.security import APIKeyHeader
-from pydantic import BaseModel, SecretStr, Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
-from cachetools import TTLCache
-from services.shalom import consultar_guia_shalom, ShalomClientError
-from services.captcha import CaptchaSolverError
+import os
+import secrets
+import time
+import uuid
+from typing import Dict, List, Optional
 
-class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-    API_SECRET_KEY: Optional[SecretStr] = None
-    SHALOM_API_URL: Optional[str] = None
-    SHALOM_API_TOKEN: Optional[SecretStr] = None
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 
-settings = Settings()
-app = FastAPI(title="API Rastreo Shalom", version="1.0.1")
-cache_envios = TTLCache(maxsize=1000, ttl=900)
-api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+app = FastAPI(title="Shalom Tracking API", version="2.0")
 
-async def verificar_api_key(api_key: Optional[str] = Security(api_key_header)):
-    secret = settings.API_SECRET_KEY.get_secret_value() if settings.API_SECRET_KEY else ""
-    if not secret:
-        raise HTTPException(503, "API_SECRET_KEY no configurada")
-    if not api_key or not hmac.compare_digest(api_key.encode(), secret.encode()):
-        raise HTTPException(401, "API Key inválida o ausente")
+API_KEYS = [k.strip() for k in os.getenv("API_KEYS", "").split(",") if k.strip()]
+WORKER_KEY = os.getenv("WORKER_KEY", "").strip()
 
-class RastreoResponse(BaseModel):
-    fuente: str
-    orden: str
-    codigo: str
-    estado_encontrado: bool
-    datos_envio: dict[str, Any]
+MAX_ENVIOS_POR_PEDIDO = 200
+TIEMPO_EN_PROCESO = 120
+VIDA_DE_TRABAJOS = 24 * 3600
 
-class RastreoRequest(BaseModel):
-    orden: str = Field(min_length=4, max_length=100)
-    codigo: str = Field(min_length=2, max_length=100)
-    forzar_actualizacion: bool = False
+ITEMS: Dict[str, dict] = {}
+JOBS: Dict[str, dict] = {}
 
-    @field_validator("orden", "codigo", mode="before")
-    @classmethod
-    def normalizar(cls, value):
-        return value.strip() if isinstance(value, str) else value
 
-@app.get("/health")
-async def health_check():
-    return {"status": "ok"}
+def _igual(a: Optional[str], b: str) -> bool:
+    return bool(a) and bool(b) and secrets.compare_digest(a.encode(), b.encode())
 
-@app.get("/ready", dependencies=[Depends(verificar_api_key)])
-async def readiness(response: Response):
-    ready = bool(settings.SHALOM_API_URL)
-    response.status_code = 200 if ready else 503
-    return {"configurado": ready, "conexion_real_verificada": False}
 
-async def ejecutar_rastreo(req: RastreoRequest) -> RastreoResponse:
-    cache_key = hashlib.sha256(json.dumps([req.orden, req.codigo]).encode()).hexdigest()
-    if not req.forzar_actualizacion:
-        cached = cache_envios.get(cache_key)
-        if cached is not None:
-            return RastreoResponse(fuente="cache", **cached)
-    try:
-        resultado = await consultar_guia_shalom(req.orden, req.codigo, settings)
-    except (CaptchaSolverError, ShalomClientError) as exc:
-        raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
-    cache_envios[cache_key] = resultado
-    return RastreoResponse(fuente="en_vivo", **resultado)
+def auth_cliente(x_api_key: Optional[str] = Header(None)):
+    if not any(_igual(x_api_key, k) for k in API_KEYS):
+        raise HTTPException(status_code=401, detail="API key inválida")
 
-@app.get("/api/v1/rastreo", response_model=RastreoResponse, dependencies=[Depends(verificar_api_key)])
-async def rastrear_paquete(response: Response, orden: str = Query(..., min_length=4, max_length=100), codigo: str = Query(..., min_length=2, max_length=100), forzar_actualizacion: bool = Query(False)):
-    response.headers["Cache-Control"] = "no-store"
-    if len(orden.strip()) < 4 or len(codigo.strip()) < 2:
-        raise HTTPException(422, "Orden o código inválidos")
-    return await ejecutar_rastreo(RastreoRequest(orden=orden, codigo=codigo, forzar_actualizacion=forzar_actualizacion))
 
-@app.post("/api/v1/rastreo", response_model=RastreoResponse, dependencies=[Depends(verificar_api_key)])
-async def rastrear_paquete_post(req: RastreoRequest, response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    return await ejecutar_rastreo(req)
+def auth_worker(x_worker_key: Optional[str] = Header(None)):
+    if not _igual(x_worker_key, WORKER_KEY):
+        raise HTTPException(status_code=401, detail="Worker key inválida")
+
+
+def _limpiar():
+    limite = time.time() - VIDA_DE_TRABAJOS
+    viejos = [j for j, v in JOBS.items() if v["creado"] < limite]
+    for j in viejos:
+        for i in JOBS[j]["items"]:
+            ITEMS.pop(i, None)
+        JOBS.pop(j, None)
+
+
+class Envio(BaseModel):
+    numero_orden: str = Field(..., min_length=1, max_length=20)
+    codigo_orden: str = Field(..., min_length=1, max_length=20)
+
+
+class Pedido(BaseModel):
+    envios: List[Envio]
+
+
+class Resultado(BaseModel):
+    id: str
+    ok: bool
+    resultado: Optional[dict] = None
+    error: Optional[str] = None
 
 
 @app.get("/")
-@app.head("/", include_in_schema=False)
-def home():
-    return {
-        "estado": "en línea",
-        "servicio": "API Rastreo Shalom",
-        "docs": "/docs"
-    }
+def raiz():
+    return {"servicio": "Shalom Tracking API", "docs": "/docs"}
 
 
-class ConsultaShalom(BaseModel):
-    numero_orden: str = Field(min_length=4, max_length=100)
-    codigo: str = Field(min_length=2, max_length=100)
-    forzar_actualizacion: bool = False
-
-    @field_validator("numero_orden", "codigo", mode="before")
-    @classmethod
-    def normalizar(cls, value):
-        return value.strip() if isinstance(value, str) else value
+@app.get("/health")
+def health():
+    return {"ok": True}
 
 
-@app.post("/rastrear", response_model=RastreoResponse, dependencies=[Depends(verificar_api_key)])
-async def rastrear_envio(datos: ConsultaShalom, response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    return await ejecutar_rastreo(RastreoRequest(
-        orden=datos.numero_orden,
-        codigo=datos.codigo,
-        forzar_actualizacion=datos.forzar_actualizacion
-    ))
+@app.post("/rastrear", dependencies=[Depends(auth_cliente)])
+def rastrear(p: Pedido):
+    _limpiar()
+    if not p.envios:
+        raise HTTPException(400, "Lista vacía")
+    if len(p.envios) > MAX_ENVIOS_POR_PEDIDO:
+        raise HTTPException(400, f"Máximo {MAX_ENVIOS_POR_PEDIDO} envíos por pedido")
+    job_id = uuid.uuid4().hex[:12]
+    ids = []
+    for e in p.envios:
+        iid = uuid.uuid4().hex[:12]
+        ITEMS[iid] = {
+            "id": iid,
+            "job_id": job_id,
+            "numero_orden": e.numero_orden.strip(),
+            "codigo_orden": e.codigo_orden.strip(),
+            "estado": "pendiente",
+            "resultado": None,
+            "error": None,
+            "tomado": 0,
