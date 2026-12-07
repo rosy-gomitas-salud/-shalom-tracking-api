@@ -61,7 +61,7 @@ class Resultado(BaseModel):
 
 @app.get("/")
 def raiz():
-    return {"servicio": "Shalom Tracking API", "docs": "/docs"}
+    return {"servicio": "Shalom Tracking API", "docs": "/docs", "panel": "/panel"}
 
 
 @app.get("/health")
@@ -151,3 +151,81 @@ def worker_resultado(r: Resultado):
         it["estado"] = "error"
         it["error"] = r.error or "Error desconocido"
     return {"ok": True}
+
+
+from fastapi.responses import HTMLResponse
+
+
+@app.get("/panel", response_class=HTMLResponse, include_in_schema=False)
+def panel_rastreo():
+    return HTMLResponse(r"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Centro de rastreo | Shalom</title>
+<style>
+:root{color-scheme:light;--navy:#142338;--red:#c62637;--ink:#17273c;--muted:#64748b;--line:#dce4ed;--bg:#f3f6fa;--green:#18734a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,sans-serif}header{background:var(--navy);color:white;border-bottom:4px solid var(--red)}.head{max-width:1120px;margin:auto;padding:22px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.brand{display:flex;align-items:center;gap:14px}.mark{width:44px;height:44px;border-radius:12px;background:var(--red);display:grid;place-items:center;font-size:22px;font-weight:800}h1{font-size:22px;margin:0;letter-spacing:-.5px}.sub{color:#cbd5e1;font-size:12px}.connection{font-size:13px;border:1px solid #506078;border-radius:99px;padding:8px 13px;display:flex;align-items:center;gap:8px}.dot{width:9px;height:9px;border-radius:50%;background:#eab308}.dot.online{background:#4ade80}.dot.offline{background:#f87171}main{max-width:1120px;margin:auto;padding:24px 20px 38px}.intro{margin:0 0 18px;color:var(--muted)}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:18px;align-items:start}.card{background:white;border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 3px 12px #182c4510;margin-bottom:16px}h2{font-size:17px;margin:0 0 5px}p{margin:5px 0 14px}.muted,small{color:var(--muted);font-size:12px}label{display:block;font-size:13px;font-weight:650;margin:12px 0 5px}input,textarea{width:100%;font:inherit;color:var(--ink);border:1px solid #c9d4e1;border-radius:9px;padding:11px 12px;background:white;min-width:0}input:focus,textarea:focus,button:focus-visible{outline:3px solid #9abaf8;outline-offset:2px}textarea{resize:vertical}button{font:inherit;font-weight:650;min-height:44px;border:1px solid var(--line);border-radius:9px;padding:10px 14px;background:white;color:var(--ink);cursor:pointer}button.primary{background:var(--red);border-color:var(--red);color:white}button:disabled{opacity:.5;cursor:wait}.row{display:flex;gap:9px;align-items:end}.row>*{min-width:0}.grow{flex:1}.full{width:100%;margin-top:14px}.keyrow{display:flex;gap:8px}.keyrow input{flex:1}.keyrow button{font-size:13px}.notice{padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:var(--muted);background:#f8fafc;font-size:13px;overflow-wrap:anywhere}.notice.error{color:#9f1239;background:#fff1f2;border-color:#fecdd3}.notice.good{color:#166534;background:#f0fdf4;border-color:#bbf7d0}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}.stat{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:10px 8px}.stat strong{display:block;font-size:25px;line-height:1.15}.stat span{font-size:11px;color:var(--muted)}.stat.done strong{color:var(--green)}.stat.err strong{color:#b42335}.bar{height:7px;background:#e2e8f0;border-radius:99px;overflow:hidden;margin:8px 0 16px}.bar i{display:block;height:100%;width:0;background:var(--green);transition:width .2s}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left;font-size:13px}th,td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}td:first-child{font-weight:650}.pill{display:inline-block;padding:3px 8px;border-radius:6px;background:#edf2f7;font-size:11px;font-weight:650}.pill.listo{background:#dcfce7;color:#166534}.pill.error{background:#ffe4e6;color:#9f1239}.pill.en_proceso{background:#fef3c7;color:#92400e}.empty{text-align:center;color:var(--muted);padding:24px 8px}details{margin-top:17px;border-top:1px solid var(--line);padding-top:13px}summary{font-weight:650;cursor:pointer}footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted)}a{color:#244e83}@media(max-width:780px){.layout{grid-template-columns:1fr}.head{padding:16px}main{padding:16px 12px}.card{padding:16px}.stats{grid-template-columns:repeat(2,1fr)}h1{font-size:20px}}
+</style>
+</head>
+<body>
+<header><div class="head"><div class="brand"><div class="mark" aria-hidden="true">S</div><div><h1>Centro de rastreo</h1><div class="sub">Shalom · Panel independiente de consultas</div></div></div><div class="connection"><span id="dot" class="dot"></span><span id="health">Comprobando servidor…</span></div></div></header>
+<main>
+<p class="intro">Envía consultas al dispositivo autorizado y revisa los resultados verificados desde Firefox.</p>
+<div class="layout">
+<section>
+<div class="card">
+<h2>Acceso al sistema</h2>
+<p class="muted">La clave de cliente es distinta de la clave del dispositivo. No se guarda en el navegador.</p>
+<label for="key">Clave de API del cliente</label>
+<div class="keyrow"><input id="key" type="password" autocomplete="off" placeholder="Introduce tu clave"><button id="clear" type="button">Limpiar</button></div>
+</div>
+<div class="card">
+<h2>Nueva consulta</h2>
+<p class="muted">Solo envíos que estés autorizado a consultar. El dispositivo verifica cada resultado en el portal.</p>
+<form id="single">
+<label for="order">Número de orden</label><input id="order" maxlength="20" required autocomplete="off" placeholder="Número de orden">
+<label for="code">Código de orden</label><input id="code" maxlength="20" required autocomplete="off" placeholder="Código de orden">
+<button id="send" class="primary full" type="submit">Enviar consulta</button>
+</form>
+<details><summary>Registrar varias consultas</summary>
+<form id="batch"><label for="lines">Número y código, uno por línea</label><textarea id="lines" rows="5" placeholder="Número de orden, código de orden"></textarea><small>Hasta 200 solicitudes en la cola. Cada resultado debe verificarse.</small><button id="sendBatch" class="full" type="submit">Enviar lista de consultas</button></form>
+</details>
+<p class="notice" id="message" role="status" aria-live="polite" style="margin-top:15px">Introduce tu clave y registra una consulta.</p>
+</div>
+</section>
+<section class="card">
+<h2>Seguimiento de solicitudes</h2>
+<p class="muted">Consulta el progreso de un trabajo. La disponibilidad del servidor no confirma que Firefox esté atendiendo pedidos.</p>
+<label for="job">Identificador de solicitud</label><div class="row"><input class="grow" id="job" maxlength="64" placeholder="Identificador de solicitud"><button id="refresh" type="button">Actualizar</button></div>
+<div class="stats"><div class="stat"><strong id="pending">0</strong><span>Pendientes</span></div><div class="stat"><strong id="processing">0</strong><span>En proceso</span></div><div class="stat done"><strong id="done">0</strong><span>Respondidos</span></div><div class="stat err"><strong id="errors">0</strong><span>Con error</span></div></div>
+<div class="bar" role="progressbar" id="progress" aria-label="Progreso de solicitudes" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="fill"></i></div>
+<p id="resultNote" class="notice" role="status" aria-live="polite">Aún no se ha seleccionado una solicitud.</p>
+<div class="tablewrap"><table><thead><tr><th>Orden</th><th>Consulta</th><th>Estado del envío / detalle</th></tr></thead><tbody id="results"><tr><td colspan="3" class="empty">Sin resultados para mostrar.</td></tr></tbody></table></div>
+<button id="copyjob" class="full" type="button">Copiar identificador</button>
+</section>
+</div>
+<footer><span>Panel independiente · Consultas verificadas manualmente · Datos temporales</span><a href="/docs">Documentación de la API</a></footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const labels={pendiente:"Pendiente",en_proceso:"En proceso",listo:"Respondido",error:"Error"};
+function notice(id,message,kind){const el=$(id);el.textContent=message;el.className="notice"+(kind?" "+kind:"");}
+async function api(path,body){const key=$("key").value.trim();if(!key)throw new Error("Introduce tu clave de API del cliente.");const opts={headers:{"X-API-Key":key},cache:"no-store"};if(body){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body)}const r=await fetch(path,opts);let d;try{d=await r.json()}catch{throw new Error("Respuesta no disponible (HTTP "+r.status+").")}if(!r.ok){if(r.status===401)throw new Error("Clave de API incorrecta.");throw new Error(typeof d.detail==="string"?d.detail:"Error de solicitud (HTTP "+r.status+").")}return d}
+async function health(){try{const r=await fetch("/health",{cache:"no-store"});if(!r.ok||!(await r.json()).ok)throw Error();$("health").textContent="Servidor en línea";$("dot").className="dot online"}catch{$("health").textContent="Servidor no disponible";$("dot").className="dot offline"}}
+function resetResults(){["pending","processing","done","errors"].forEach(id=>$(id).textContent="0");$("fill").style.width="0%";$("progress").setAttribute("aria-valuenow","0");$("results").replaceChildren();const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=3;td.className="empty";td.textContent="Sin resultados para mostrar.";tr.append(td);$("results").append(tr)}
+let busy=false;
+async function submit(envios){if(busy)return;busy=true;$("send").disabled=$("sendBatch").disabled=true;try{if(!envios.length||envios.length>200||envios.some(e=>!e.numero_orden||!e.codigo_orden||e.numero_orden.length>20||e.codigo_orden.length>20))throw Error("Revisa los datos: entre 1 y 200 pares válidos, máximo 20 caracteres por campo.");notice("message","Registrando consulta…");const d=await api("/rastrear",{envios});$("job").value=d.job_id;notice("message","Consulta registrada: "+d.total+" envío(s). Recibe el pedido desde Firefox.","good");await refresh()}catch(e){notice("message",e.message,"error")}finally{busy=false;$("send").disabled=$("sendBatch").disabled=false}}
+let refreshing=false;
+async function refresh(){if(refreshing)return;const job=$("job").value.trim();resetResults();if(!job){notice("resultNote","Introduce el identificador de solicitud.","error");return}refreshing=true;$("refresh").disabled=true;try{notice("resultNote","Consultando progreso…");const d=await api("/resultados/"+encodeURIComponent(job));if($("job").value.trim()!==job)return;const s=d.resumen||{};const p=Number(s.pendiente)||0,q=Number(s.en_proceso)||0,l=Number(s.listo)||0,e=Number(s.error)||0;const total=p+q+l+e;const pct=total?Math.round((l+e)*100/total):0;$("pending").textContent=p;$("processing").textContent=q;$("done").textContent=l;$("errors").textContent=e;$("fill").style.width=pct+"%";$("progress").setAttribute("aria-valuenow",String(pct));notice("resultNote",d.terminado?"Solicitud finalizada. Revisa los resultados y posibles errores.":"Solicitud en cola. Verifica los envíos en Firefox y pulsa Actualizar.",d.terminado?"good":"");if(Array.isArray(d.envios)&&d.envios.length){$("results").replaceChildren();for(const item of d.envios){const tr=document.createElement("tr");const a=document.createElement("td"),b=document.createElement("td"),c=document.createElement("td"),tag=document.createElement("span");a.textContent=item.numero_orden||"—";tag.className="pill "+(Object.hasOwn(labels,item.estado)?item.estado:"");tag.textContent=labels[item.estado]||"Desconocido";b.append(tag);const result=item.resultado||{};const detail=[result.estado,result.origen&&"Origen: "+result.origen,result.destino&&"Destino: "+result.destino].filter(Boolean).join(" · ");c.textContent=item.error||detail||"Sin estado verificado";tr.append(a,b,c);$("results").append(tr)}}}catch(e){notice("resultNote",e.message,"error")}finally{refreshing=false;$("refresh").disabled=false}}
+$("single").addEventListener("submit",e=>{e.preventDefault();submit([{numero_orden:$("order").value.trim(),codigo_orden:$("code").value.trim()}])});
+$("batch").addEventListener("submit",e=>{e.preventDefault();const lines=$("lines").value.trim().split(/\r?\n/).filter(x=>x.trim());const pairs=lines.map(x=>x.trim().split(/[\s,;]+/));if(pairs.some(x=>x.length!==2)){notice("message","Cada línea debe contener exactamente un número y un código.","error");return}submit(pairs.map(x=>({numero_orden:x[0],codigo_orden:x[1]})))});
+$("refresh").addEventListener("click",refresh);
+$("clear").addEventListener("click",()=>{$("key").value="";$("order").value="";$("code").value="";$("lines").value="";$("job").value="";resetResults();notice("message","Clave eliminada de la página.");notice("resultNote","Aún no se ha seleccionado una solicitud.");$("key").focus()});
+$("copyjob").addEventListener("click",async()=>{const job=$("job").value.trim();if(!job)return;try{await navigator.clipboard.writeText(job);notice("resultNote","Identificador copiado.","good")}catch{$("job").select();notice("resultNote","Selecciona y copia el identificador manualmente.")}});
+health();
+</script>
+</body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
