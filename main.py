@@ -452,3 +452,5 @@ health();
 checkSession().then(workerStatus);
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
+from registro import montar
+montar(app, auth_cliente, auth_worker)
