@@ -7,7 +7,7 @@ import time
 import uuid
 from typing import Dict, List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Shalom Tracking API", version="2.0")
@@ -27,9 +27,65 @@ def _igual(a: Optional[str], b: str) -> bool:
     return bool(a) and bool(b) and secrets.compare_digest(a.encode(), b.encode())
 
 
-def auth_cliente(x_api_key: Optional[str] = Header(None)):
-    if not any(_igual(x_api_key, k) for k in API_KEYS):
-        raise HTTPException(status_code=401, detail="API key inválida")
+PANEL_TTL = 180 * 86400
+PANEL_COOKIE = "__Host-shalom-panel"
+
+
+def _panel_signature(payload: str, key: str) -> str:
+    return hmac.new(key.encode(), ("panel-session:" + payload).encode(), hashlib.sha256).hexdigest()
+
+
+def _panel_token(key: str) -> str:
+    payload = "p1." + secrets.token_hex(16) + "." + str(int(time.time()) + PANEL_TTL)
+    return payload + "." + _panel_signature(payload, key)
+
+
+def _valid_panel(token: Optional[str]) -> bool:
+    if not token or len(token) > 160:
+        return False
+    try:
+        prefix, nonce, expires, sig = token.split(".")
+        if prefix != "p1" or len(nonce) != 32 or int(expires) <= time.time():
+            return False
+        payload = ".".join((prefix, nonce, expires))
+        return any(_igual(sig, _panel_signature(payload, key)) for key in API_KEYS)
+    except (ValueError, TypeError):
+        return False
+
+
+def auth_cliente(request: Request, x_api_key: Optional[str] = Header(None)):
+    if any(_igual(x_api_key, k) for k in API_KEYS):
+        return
+    if _valid_panel(request.cookies.get(PANEL_COOKIE)):
+        if request.method not in ("GET", "HEAD") and request.headers.get("origin") != "https://shalom-tracking-api.onrender.com":
+            raise HTTPException(403, "Origen de solicitud no autorizado")
+        return
+    raise HTTPException(status_code=401, detail="API key inválida")
+
+
+@app.post("/panel/sesion", include_in_schema=False)
+def panel_login(response: Response, x_api_key: Optional[str] = Header(None)):
+    key = next((k for k in API_KEYS if _igual(x_api_key, k)), None)
+    if not key:
+        raise HTTPException(401, "Clave de API incorrecta")
+    response.set_cookie(PANEL_COOKIE, _panel_token(key), max_age=PANEL_TTL, secure=True, httponly=True, samesite="strict", path="/")
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": True, "dias": 180}
+
+
+@app.get("/panel/sesion", include_in_schema=False)
+def panel_session(request: Request, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": _valid_panel(request.cookies.get(PANEL_COOKIE))}
+
+
+@app.delete("/panel/sesion", include_in_schema=False)
+def panel_logout(request: Request, response: Response):
+    if request.headers.get("origin") != "https://shalom-tracking-api.onrender.com":
+        raise HTTPException(403, "Origen de solicitud no autorizado")
+    response.delete_cookie(PANEL_COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": True}
 
 
 def auth_worker(x_worker_key: Optional[str] = Header(None)):
@@ -274,9 +330,9 @@ def panel_rastreo():
 <section>
 <div class="card">
 <h2>Acceso al sistema</h2>
-<p class="muted">La clave de cliente es distinta de la clave del dispositivo. No se guarda en el navegador.</p>
+<p class="muted">Introduce la clave de cliente una sola vez en tu dispositivo de confianza. La sesión dura hasta 180 días; la clave original no se guarda.</p>
 <label for="key">Clave de API del cliente</label>
-<div class="keyrow"><input id="key" type="password" autocomplete="off" placeholder="Introduce tu clave"><button id="clear" type="button">Limpiar</button></div>
+<div class="keyrow" id="loginRow"><input id="key" type="password" autocomplete="off" placeholder="Introduce tu clave"><button id="login" type="button">Ingresar</button></div><p class="notice" id="sessionNote" role="status">Comprobando sesión…</p><button id="clear" type="button" class="full" hidden>Cerrar sesión</button>
 </div>
 <div class="card">
 <h2>Vincular dispositivo Firefox</h2>
@@ -320,7 +376,12 @@ def panel_rastreo():
 const $=id=>document.getElementById(id);
 const labels={pendiente:"Pendiente",en_proceso:"En proceso",listo:"Respondido",error:"Error"};
 function notice(id,message,kind){const el=$(id);el.textContent=message;el.className="notice"+(kind?" "+kind:"");}
-async function api(path,body){const key=$("key").value.trim();if(!key)throw new Error("Introduce tu clave de API del cliente.");const opts={headers:{"X-API-Key":key},cache:"no-store"};if(body){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body)}const r=await fetch(path,opts);let d;try{d=await r.json()}catch{throw new Error("Respuesta no disponible (HTTP "+r.status+").")}if(!r.ok){if(r.status===401)throw new Error("Clave de API incorrecta.");throw new Error(typeof d.detail==="string"?d.detail:"Error de solicitud (HTTP "+r.status+").")}return d}
+let panelSignedIn=false, signingIn=null;
+function showSession(ok){panelSignedIn=ok;$("loginRow").hidden=ok;$("loginRow").style.display=ok?"none":"flex";$("clear").hidden=!ok;notice("sessionNote",ok?"Sesión iniciada. No necesitas volver a escribir la clave durante su vigencia.":"Introduce tu clave para iniciar sesión por 180 días.",ok?"good":"");}
+async function checkSession(){try{const r=await fetch("/panel/sesion",{cache:"no-store",credentials:"same-origin"});const d=await r.json();showSession(r.ok&&d.ok===true)}catch{showSession(false);notice("sessionNote","No se pudo comprobar la sesión.","error")}}
+async function login(){if(panelSignedIn)return;if(signingIn)return signingIn;const key=$("key").value.trim();if(!key)throw Error("Introduce tu clave de API del cliente.");$("login").disabled=true;signingIn=(async()=>{try{const r=await fetch("/panel/sesion",{method:"POST",headers:{"X-API-Key":key},credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("Clave de API incorrecta.");$("key").value="";await checkSession();if(!panelSignedIn)throw Error("El navegador no guardó la sesión.")}finally{$("login").disabled=false;signingIn=null}})();return signingIn}
+$("login").addEventListener("click",()=>login().catch(e=>notice("sessionNote",e.message,"error")));
+async function api(path,body){await login();const opts={headers:{},cache:"no-store",credentials:"same-origin"};if(body){opts.method="POST";opts.headers["Content-Type"]="application/json";opts.body=JSON.stringify(body)}const r=await fetch(path,opts);let d;try{d=await r.json()}catch{throw new Error("Respuesta no disponible (HTTP "+r.status+").")}if(!r.ok){if(r.status===401){showSession(false);throw new Error("Sesión vencida o no válida. Vuelve a ingresar.");}throw new Error(typeof d.detail==="string"?d.detail:"Error de solicitud (HTTP "+r.status+").")}return d}
 async function health(){try{const r=await fetch("/health",{cache:"no-store"});if(!r.ok||!(await r.json()).ok)throw Error();$("health").textContent="Servidor en línea";$("dot").className="dot online"}catch{$("health").textContent="Servidor no disponible";$("dot").className="dot offline"}}
 function resetResults(){["pending","processing","done","errors"].forEach(id=>$(id).textContent="0");$("fill").style.width="0%";$("progress").setAttribute("aria-valuenow","0");$("results").replaceChildren();const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=3;td.className="empty";td.textContent="Sin resultados para mostrar.";tr.append(td);$("results").append(tr)}
 let busy=false;
@@ -330,8 +391,8 @@ async function refresh(){if(refreshing)return;const job=$("job").value.trim();if
 $("single").addEventListener("submit",e=>{e.preventDefault();submit([{numero_orden:$("order").value.trim(),codigo_orden:$("code").value.trim()}])});
 $("batch").addEventListener("submit",e=>{e.preventDefault();const lines=$("lines").value.trim().split(/\r?\n/).filter(x=>x.trim());const pairs=lines.map(x=>x.trim().split(/[\s,;]+/));if(pairs.some(x=>x.length!==2)){notice("message","Cada línea debe contener exactamente un número y un código.","error");return}submit(pairs.map(x=>({numero_orden:x[0],codigo_orden:x[1]})))});
 $("refresh").addEventListener("click",refresh);
-setInterval(()=>{const job=$("job").value.trim();if($("autoRefresh").checked&&$("key").value.trim()&&job&&job!==finishedJob&&!document.hidden&&!refreshing)refresh()},10000);
-$("clear").addEventListener("click",()=>{finishedJob="";lastJob="";$("key").value="";$("order").value="";$("code").value="";$("lines").value="";$("job").value="";resetResults();notice("message","Clave eliminada de la página.");notice("resultNote","Aún no se ha seleccionado una solicitud.");$("key").focus()});
+setInterval(()=>{const job=$("job").value.trim();if($("autoRefresh").checked&&panelSignedIn&&job&&job!==finishedJob&&!document.hidden&&!refreshing)refresh()},10000);
+$("clear").addEventListener("click",async()=>{try{const r=await fetch("/panel/sesion",{method:"DELETE",credentials:"same-origin",cache:"no-store"});if(!r.ok)throw Error("No se pudo cerrar la sesión.");showSession(false);finishedJob="";lastJob="";$("key").value="";$("order").value="";$("code").value="";$("lines").value="";$("job").value="";resetResults();notice("message","Sesión cerrada.");notice("resultNote","Aún no se ha seleccionado una solicitud.");$("key").focus()}catch(e){notice("sessionNote",e.message,"error")}});
 $("copyjob").addEventListener("click",async()=>{const job=$("job").value.trim();if(!job)return;try{await navigator.clipboard.writeText(job);notice("resultNote","Identificador copiado.","good")}catch{$("job").select();notice("resultNote","Selecciona y copia el identificador manualmente.")}});
 
 $("pairForm").addEventListener("submit",async e=>{
@@ -345,5 +406,6 @@ $("pairForm").addEventListener("submit",async e=>{
 });
 
 health();
+checkSession();
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
