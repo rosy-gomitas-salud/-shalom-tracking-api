@@ -21,6 +21,8 @@ VIDA_DE_TRABAJOS = 24 * 3600
 
 ITEMS: Dict[str, dict] = {}
 JOBS: Dict[str, dict] = {}
+QUEUE_LOCK = threading.RLock()
+LAST_WORKER_CONTACT = 0.0
 
 
 def _igual(a: Optional[str], b: str) -> bool:
@@ -40,7 +42,7 @@ def _panel_token(key: str) -> str:
     return payload + "." + _panel_signature(payload, key)
 
 
-def _valid_panel(token: Optional[str]) -> bool:
+def _panel_client(token: Optional[str]) -> Optional[str]:
     if not token or len(token) > 160:
         return False
     try:
@@ -48,18 +50,24 @@ def _valid_panel(token: Optional[str]) -> bool:
         if prefix != "p1" or len(nonce) != 32 or int(expires) <= time.time():
             return False
         payload = ".".join((prefix, nonce, expires))
-        return any(_igual(sig, _panel_signature(payload, key)) for key in API_KEYS)
+        return next((hashlib.sha256(key.encode()).hexdigest() for key in API_KEYS if _igual(sig, _panel_signature(payload, key))), None)
     except (ValueError, TypeError):
         return False
 
 
+def _valid_panel(token: Optional[str]) -> bool:
+    return bool(_panel_client(token))
+
+
 def auth_cliente(request: Request, x_api_key: Optional[str] = Header(None)):
-    if any(_igual(x_api_key, k) for k in API_KEYS):
-        return
-    if _valid_panel(request.cookies.get(PANEL_COOKIE)):
+    key = next((k for k in API_KEYS if _igual(x_api_key, k)), None)
+    if key:
+        return hashlib.sha256(key.encode()).hexdigest()
+    client = _panel_client(request.cookies.get(PANEL_COOKIE))
+    if client:
         if request.method not in ("GET", "HEAD") and request.headers.get("origin") != "https://shalom-tracking-api.onrender.com":
             raise HTTPException(403, "Origen de solicitud no autorizado")
-        return
+        return client
     raise HTTPException(status_code=401, detail="API key inválida")
 
 
@@ -91,6 +99,7 @@ def panel_logout(request: Request, response: Response):
 def auth_worker(x_worker_key: Optional[str] = Header(None)):
     if not (_igual(x_worker_key, WORKER_KEY) or _valid_device(x_worker_key)):
         raise HTTPException(status_code=401, detail="Worker key inválida")
+    return hashlib.sha256(x_worker_key.encode()).hexdigest()
 
 
 def _limpiar():
@@ -128,89 +137,101 @@ def health():
     return {"ok": True}
 
 
-@app.post("/rastrear", dependencies=[Depends(auth_cliente)])
-def rastrear(p: Pedido):
-    _limpiar()
+@app.post("/rastrear")
+def rastrear(p: Pedido, cliente: str = Depends(auth_cliente)):
     if not p.envios:
         raise HTTPException(400, "Lista vacía")
     if len(p.envios) > MAX_ENVIOS_POR_PEDIDO:
         raise HTTPException(400, f"Máximo {MAX_ENVIOS_POR_PEDIDO} envíos por pedido")
-    job_id = uuid.uuid4().hex[:12]
-    ids = []
-    for e in p.envios:
-        iid = uuid.uuid4().hex[:12]
-        ITEMS[iid] = {
-            "id": iid,
-            "job_id": job_id,
-            "numero_orden": e.numero_orden.strip(),
-            "codigo_orden": e.codigo_orden.strip(),
-            "estado": "pendiente",
-            "resultado": None,
-            "error": None,
-            "tomado": 0,
-        }
-        ids.append(iid)
-    JOBS[job_id] = {"creado": time.time(), "items": ids}
+    envios = [(e.numero_orden.strip(), e.codigo_orden.strip()) for e in p.envios]
+    if any(not n or not code for n, code in envios):
+        raise HTTPException(400, "Número y código de orden obligatorios")
+    with QUEUE_LOCK:
+        _limpiar()
+        job_id = uuid.uuid4().hex[:12]
+        ids = []
+        for n, code in envios:
+            iid = uuid.uuid4().hex[:12]
+            ITEMS[iid] = {
+                "id": iid, "job_id": job_id, "numero_orden": n, "codigo_orden": code,
+                "estado": "pendiente", "resultado": None, "error": None,
+                "tomado": 0, "worker": None, "actualizado": time.time(),
+            }
+            ids.append(iid)
+        JOBS[job_id] = {"creado": time.time(), "items": ids, "cliente": cliente}
     return {"job_id": job_id, "total": len(ids)}
 
 
-@app.get("/resultados/{job_id}", dependencies=[Depends(auth_cliente)])
-def resultados(job_id: str):
-    job = JOBS.get(job_id)
-    if not job:
-        raise HTTPException(404, "Pedido no encontrado (puede haber expirado)")
-    items = [ITEMS[i] for i in job["items"] if i in ITEMS]
-    cuenta = {"pendiente": 0, "en_proceso": 0, "listo": 0, "error": 0}
-    for it in items:
-        cuenta[it["estado"]] += 1
-    return {
-        "job_id": job_id,
-        "terminado": cuenta["pendiente"] + cuenta["en_proceso"] == 0,
-        "resumen": cuenta,
-        "envios": [
-            {
-                "numero_orden": it["numero_orden"],
-                "codigo_orden": it["codigo_orden"],
-                "estado": it["estado"],
-                "resultado": it["resultado"],
-                "error": it["error"],
-            }
-            for it in items
-        ],
-    }
+@app.get("/resultados/{job_id}")
+def resultados(job_id: str, cliente: str = Depends(auth_cliente)):
+    with QUEUE_LOCK:
+        _limpiar()
+        job = JOBS.get(job_id)
+        if not job or job["cliente"] != cliente:
+            raise HTTPException(404, "Pedido no encontrado (puede haber expirado)")
+        items = [ITEMS[i] for i in job["items"] if i in ITEMS]
+        cuenta = {"pendiente": 0, "en_proceso": 0, "listo": 0, "error": 0}
+        for it in items:
+            cuenta[it["estado"]] += 1
+        return {
+            "job_id": job_id,
+            "terminado": cuenta["pendiente"] + cuenta["en_proceso"] == 0,
+            "resumen": cuenta,
+            "envios": [
+                {k: it[k] for k in ("numero_orden", "codigo_orden", "estado", "resultado", "error", "actualizado")}
+                for it in items
+            ],
+        }
 
 
-@app.get("/worker/pendientes", dependencies=[Depends(auth_worker)])
-def worker_pendientes(limite: int = Query(5, ge=1, le=20)):
+@app.get("/worker/pendientes")
+def worker_pendientes(limite: int = Query(5, ge=1, le=20), worker: str = Depends(auth_worker)):
+    global LAST_WORKER_CONTACT
     ahora = time.time()
     salida = []
-    for it in ITEMS.values():
-        if len(salida) >= limite:
-            break
-        trabado = it["estado"] == "en_proceso" and ahora - it["tomado"] > TIEMPO_EN_PROCESO
-        if it["estado"] == "pendiente" or trabado:
-            it["estado"] = "en_proceso"
-            it["tomado"] = ahora
-            salida.append(
-                {"id": it["id"], "numero_orden": it["numero_orden"], "codigo_orden": it["codigo_orden"]}
-            )
+    with QUEUE_LOCK:
+        LAST_WORKER_CONTACT = ahora
+        _limpiar()
+        for it in ITEMS.values():
+            if len(salida) >= limite:
+                break
+            trabado = it["estado"] == "en_proceso" and ahora - it["tomado"] > TIEMPO_EN_PROCESO
+            if it["estado"] == "pendiente" or trabado:
+                it.update(estado="en_proceso", tomado=ahora, worker=worker, actualizado=ahora)
+                salida.append({k: it[k] for k in ("id", "numero_orden", "codigo_orden")})
     return {"envios": salida}
 
 
-@app.post("/worker/resultado", dependencies=[Depends(auth_worker)])
-def worker_resultado(r: Resultado):
-    it = ITEMS.get(r.id)
-    if not it:
-        raise HTTPException(404, "Envío no encontrado")
-    if r.ok:
-        it["estado"] = "listo"
-        it["resultado"] = r.resultado
-        it["error"] = None
-    else:
-        it["estado"] = "error"
-        it["error"] = r.error or "Error desconocido"
+@app.post("/worker/resultado")
+def worker_resultado(r: Resultado, worker: str = Depends(auth_worker)):
+    global LAST_WORKER_CONTACT
+    with QUEUE_LOCK:
+        LAST_WORKER_CONTACT = time.time()
+        it = ITEMS.get(r.id)
+        if not it:
+            raise HTTPException(404, "Envío no encontrado")
+        if it["worker"] != worker:
+            raise HTTPException(409, "Envío asignado a otro dispositivo")
+        if it["estado"] in ("listo", "error"):
+            return {"ok": True, "ya_registrado": True}
+        if it["estado"] != "en_proceso":
+            raise HTTPException(409, "Envío no asignado")
+        if r.ok and not r.resultado:
+            raise HTTPException(400, "Falta un resultado verificado")
+        it.update(
+            estado="listo" if r.ok else "error",
+            resultado=r.resultado if r.ok else None,
+            error=None if r.ok else (r.error or "Error desconocido"),
+            actualizado=time.time(),
+        )
     return {"ok": True}
 
+
+@app.get("/estado/worker", dependencies=[Depends(auth_cliente)])
+def estado_worker():
+    with QUEUE_LOCK:
+        segundos = max(0, int(time.time() - LAST_WORKER_CONTACT)) if LAST_WORKER_CONTACT else None
+    return {"contacto_reciente": segundos is not None and segundos <= 30, "segundos_desde_contacto": segundos}
 
 
 # Vinculacion de dispositivos: aprobacion con clave maestra y credencial propia.
@@ -359,7 +380,7 @@ def panel_rastreo():
 </div>
 </section>
 <section class="card">
-<h2>Seguimiento de solicitudes</h2>
+<h2>Seguimiento de solicitudes</h2><p class="notice" id="workerStatus" role="status">Inicia sesión para consultar la actividad de Firefox.</p>
 <p class="muted">Consulta el progreso de un trabajo. La disponibilidad del servidor no confirma que Firefox esté atendiendo pedidos.</p>
 <label for="job">Identificador de solicitud</label><div class="row"><input class="grow" id="job" maxlength="64" placeholder="Identificador de solicitud"><button id="refresh" type="button">Actualizar</button></div><label style="display:flex;align-items:center;gap:8px;font-weight:500"><input type="checkbox" id="autoRefresh" checked style="width:auto;accent-color:#18734a"> Actualización automática cada 10 segundos</label>
 <div class="stats"><div class="stat"><strong id="pending">0</strong><span>Pendientes</span></div><div class="stat"><strong id="processing">0</strong><span>En proceso</span></div><div class="stat done"><strong id="done">0</strong><span>Respondidos</span></div><div class="stat err"><strong id="errors">0</strong><span>Con error</span></div></div>
@@ -405,7 +426,15 @@ $("pairForm").addEventListener("submit",async e=>{
  }catch(e){notice("pairMessage",e.message,"error")}finally{$("pairMaster").value="";$("pairApprove").disabled=false}
 });
 
+
+async function workerStatus(){
+ if(!panelSignedIn){notice("workerStatus","Inicia sesión para consultar la actividad de Firefox.");return}
+ try{const d=await api("/estado/worker");const s=d.segundos_desde_contacto;notice("workerStatus",d.contacto_reciente?"Firefox: actividad reciente ("+s+" s).":s===null?"Sin actividad del worker desde el último reinicio.":"Último contacto del worker hace "+s+" s.",d.contacto_reciente?"good":"")}
+ catch(e){notice("workerStatus","No se pudo consultar la actividad del worker.","error")}
+}
+setInterval(()=>{if(!document.hidden)workerStatus()},10000);
+
 health();
-checkSession();
+checkSession().then(workerStatus);
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
