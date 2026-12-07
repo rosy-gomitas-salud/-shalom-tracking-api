@@ -27,6 +27,8 @@ from typing import Dict, List, Optional
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from agencias import CONTENIDOS, _norm, buscar_agencias, resolver_agencia
+
 LIMA = timezone(timedelta(hours=-5))
 MAX_POR_PEDIDO = 100
 TIEMPO_EN_PROCESO = 180   # segundos antes de volver a entregar un registro tomado
@@ -35,6 +37,16 @@ CONSERVAR = 24 * 3600     # los resultados se conservan 24 h
 
 def _hoy() -> str:
     return datetime.now(LIMA).strftime("%Y-%m-%d")
+
+
+def _resolver_contenido(txt: str):
+    n = _norm(txt)
+    if not n:
+        return None
+    for c in CONTENIDOS:
+        if _norm(c) == n or _norm(c).startswith(n) or n in _norm(c):
+            return c
+    return None
 
 
 def _limpiar(txt: str) -> str:
@@ -90,11 +102,24 @@ def montar(app, auth_cliente, auth_worker):
         base = r.referencia or f"{r.dni}|{r.destino}|{r.contenido}"
         return f"{cliente}|{_hoy()}|{origen}|{_limpiar(base).lower()}"
 
+    # ---------- Catálogo ----------
+    @app.get("/agencias")
+    def agencias(buscar: str = "", limite: int = Query(20, ge=1, le=600), cliente: str = Depends(auth_cliente)):
+        return {"agencias": buscar_agencias(buscar, limite)}
+
+    @app.get("/contenidos")
+    def contenidos(cliente: str = Depends(auth_cliente)):
+        return {"contenidos": CONTENIDOS}
+
     # ---------- Apps ----------
     @app.post("/origen")
     def fijar_origen(datos: Origen, cliente: str = Depends(auth_cliente)):
+        canon = resolver_agencia(_limpiar(datos.origen))
+        if not canon:
+            raise HTTPException(422, {"mensaje": "Esa agencia no está en el catálogo (GET /agencias?buscar=...).",
+                                      "sugerencias": buscar_agencias(_limpiar(datos.origen).split(" ")[0], 8)})
         with lock:
-            ORIGENES[cliente] = {"fecha": _hoy(), "origen": _limpiar(datos.origen)}
+            ORIGENES[cliente] = {"fecha": _hoy(), "origen": canon}
             return {"ok": True, "fecha": _hoy(), "origen": ORIGENES[cliente]["origen"]}
 
     @app.get("/origen")
@@ -107,6 +132,15 @@ def montar(app, auth_cliente, auth_worker):
 
     @app.post("/registrar")
     def registrar(pedido: PedidoRegistro, cliente: str = Depends(auth_cliente)):
+        invalidos = []
+        for n, r in enumerate(pedido.registros):
+            if not resolver_agencia(_limpiar(r.destino)):
+                invalidos.append({"posicion": n, "campo": "destino", "valor": r.destino,
+                                  "sugerencias": buscar_agencias(_limpiar(r.destino).split(" ")[0], 5)})
+            if not _resolver_contenido(r.contenido):
+                invalidos.append({"posicion": n, "campo": "contenido", "valor": r.contenido, "opciones": CONTENIDOS})
+        if invalidos:
+            raise HTTPException(422, {"mensaje": "Hay datos que no están en el catálogo de Shalom.", "invalidos": invalidos})
         with lock:
             purgar()
             o = ORIGENES.get(cliente)
@@ -124,9 +158,9 @@ def montar(app, auth_cliente, auth_worker):
                 rid = uuid.uuid4().hex[:12]
                 REGS[rid] = {
                     "id": rid, "job_id": job_id, "cliente": cliente, "huella": h,
-                    "origen": origen, "destino": _limpiar(r.destino), "dni": r.dni,
+                    "origen": origen, "destino": resolver_agencia(_limpiar(r.destino)), "dni": r.dni,
                     "nombres": _limpiar(r.nombres), "apellidos": _limpiar(r.apellidos),
-                    "celular": r.celular, "contenido": _limpiar(r.contenido),
+                    "celular": r.celular, "contenido": _resolver_contenido(r.contenido),
                     "clave": r.clave, "paquete": _limpiar(r.paquete), "referencia": r.referencia,
                     "estado": "pendiente", "n_registro": None, "error": None,
                     "tomado": 0.0, "creado": time.time(), "actualizado": time.time(),
@@ -186,3 +220,4 @@ def montar(app, auth_cliente, auth_worker):
                 r["estado"], r["error"] = "error", datos.error or "Error desconocido"
             r["actualizado"] = time.time()
             return {"ok": True}
+

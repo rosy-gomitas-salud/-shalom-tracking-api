@@ -370,16 +370,16 @@ def panel_rastreo():
 <p class="muted">Registro individual de un envío autorizado. El número oficial solo se muestra cuando el dispositivo confirma el registro.</p>
 <form id="regOriginForm">
 <label for="regOrigin">Agencia de origen del día</label>
-<div class="row"><input class="grow" id="regOrigin" minlength="2" maxlength="120" required placeholder="Nombre exacto de la agencia"><button type="submit" id="regSaveOrigin">Guardar</button></div>
+<div class="row"><input class="grow" id="regOrigin" minlength="2" maxlength="120" required autocomplete="off" placeholder="Busca y selecciona una agencia" aria-controls="regOriginChoices"><button type="submit" id="regSaveOrigin">Guardar</button></div><div id="regOriginChoices" aria-live="polite"></div>
 </form>
 <p class="notice" id="regOriginNote" role="status">Selecciona la agencia de origen.</p>
 <form id="regForm" autocomplete="off">
-<label for="regDestino">Agencia de destino</label><input id="regDestino" minlength="2" maxlength="160" required placeholder="Nombre exacto de la agencia">
+<label for="regDestino">Agencia de destino</label><input id="regDestino" minlength="2" maxlength="160" required autocomplete="off" placeholder="Busca y selecciona una agencia" aria-controls="regDestinoChoices"><div id="regDestinoChoices" aria-live="polite"></div>
 <label for="regDni">DNI del destinatario</label><input id="regDni" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required placeholder="8 dígitos">
 <label for="regNombres">Nombres</label><input id="regNombres" maxlength="80" required>
 <label for="regApellidos">Apellidos</label><input id="regApellidos" maxlength="80" required>
 <label for="regCelular">Celular</label><input id="regCelular" inputmode="tel" pattern="[0-9]{9}" maxlength="9" required placeholder="9 dígitos">
-<label for="regContenido">Contenido del envío</label><input id="regContenido" minlength="2" maxlength="80" required>
+<label for="regContenido">Contenido del envío</label><select id="regContenido" required style="width:100%;font:inherit;color:var(--ink);border:1px solid #c9d4e1;border-radius:9px;padding:11px 12px;background:white"><option value="">Selecciona un contenido</option></select>
 <label for="regPaquete">Tipo de paquete</label><input id="regPaquete" value="XXS" maxlength="20" required>
 <label for="regClave">Clave de recojo</label><input id="regClave" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
 <label for="regReferencia">Referencia del pedido (opcional)</label><input id="regReferencia" maxlength="60">
@@ -476,15 +476,80 @@ health();
 
 let regBusy=false,regReading=false,regFinished="",regSessionEpoch=0;
 const regVal=id=>$(id).value.trim();
+const regSelected={regOrigin:"",regDestino:""};
+const regSearch={regOrigin:0,regDestino:0};
+const regTimers={};
+let regOriginVersion=0,regOriginSaving=false,regContentsVersion=0;
+function regChoice(id,nombre){
+ regSelected[id]=nombre;$(id).value=nombre;$(id).setCustomValidity(nombre?"":"Selecciona una agencia de la lista.");
+}
+function regClearChoices(id){
+ clearTimeout(regTimers[id]);regSearch[id]++;$(id+"Choices").replaceChildren();
+}
+function regRequireChoice(id){
+ if(!regSelected[id]||$(id).value!==regSelected[id])throw Error("Selecciona una agencia de la lista.");
+ return regSelected[id];
+}
+function regSearchAgencies(id){
+ regClearChoices(id);const token=regSearch[id],epoch=regSessionEpoch;
+ const input=$(id),list=$(id+"Choices"),q=input.value;
+ regTimers[id]=setTimeout(async()=>{
+  if(!panelSignedIn||epoch!==regSessionEpoch||token!==regSearch[id])return;
+  try{
+   const d=await api("/agencias?buscar="+encodeURIComponent(q)+"&limite=20");
+   if(epoch!==regSessionEpoch||token!==regSearch[id]||!panelSignedIn||input.value!==q)return;
+   list.replaceChildren();
+   if(!Array.isArray(d.agencias)||!d.agencias.length){list.textContent="No se encontraron agencias.";return}
+   for(const item of d.agencias){
+    if(typeof item.nombre!=="string")continue;
+    const b=document.createElement("button");b.type="button";b.textContent=item.nombre;
+    b.style.cssText="display:block;width:100%;text-align:left;margin-top:4px";
+    b.addEventListener("click",()=>{
+     if(token!==regSearch[id]||epoch!==regSessionEpoch||!panelSignedIn)return;
+     regClearChoices(id);regChoice(id,item.nombre);
+     if(id==="regOrigin"){$("regOriginForm").requestSubmit()}
+     else input.focus();
+    });list.append(b);
+   }
+  }catch(e){if(epoch===regSessionEpoch&&token===regSearch[id])list.textContent=e.message}
+ },180);
+}
+for(const id of ["regOrigin","regDestino"]){
+ const input=$(id);
+ input.addEventListener("input",()=>{
+  if(id==="regOrigin")regOriginVersion++;
+  regSelected[id]="";input.setCustomValidity("Selecciona una agencia de la lista.");
+  regSearchAgencies(id);
+ });
+ input.addEventListener("focus",()=>{if(!regSelected[id])regSearchAgencies(id)});
+ input.addEventListener("keydown",e=>{if(e.key==="Escape")regClearChoices(id)});
+}
+async function regLoadContents(){
+ if(!panelSignedIn)return;
+ const epoch=regSessionEpoch,version=++regContentsVersion,select=$("regContenido");
+ try{
+  const d=await api("/contenidos");
+  if(epoch!==regSessionEpoch||version!==regContentsVersion||!panelSignedIn)return;
+  const previous=select.value;
+  select.replaceChildren(new Option("Selecciona un contenido",""));
+  for(const nombre of d.contenidos||[])if(typeof nombre==="string")select.add(new Option(nombre,nombre));
+  if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
+ }catch(e){if(epoch===regSessionEpoch&&version===regContentsVersion)notice("regMessage",e.message,"error")}
+}
+function regRequireContent(){
+ const select=$("regContenido");
+ if(!select.value||!Array.from(select.options).some(o=>o.value===select.value))throw Error("Selecciona un contenido de la lista.");
+ return select.value;
+}
 async function regLoadOrigin(){
  if(!panelSignedIn)return;
- const epoch=regSessionEpoch;
- try{const d=await api("/origen");if(epoch!==regSessionEpoch||!panelSignedIn)return;$("regOrigin").value=d.origen||"";notice("regOriginNote",d.origen?"Origen de hoy: "+d.origen:"Selecciona la agencia de origen de hoy.",d.origen?"good":"")}catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}
+ const epoch=regSessionEpoch,version=regOriginVersion;
+ try{const d=await api("/origen");if(epoch!==regSessionEpoch||version!==regOriginVersion||!panelSignedIn)return;regClearChoices("regOrigin");regChoice("regOrigin",d.origen||"");notice("regOriginNote",d.origen?"Origen de hoy: "+d.origen:"Selecciona la agencia de origen de hoy.",d.origen?"good":"")}catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}
 }
 $("regOriginForm").addEventListener("submit",async e=>{
- e.preventDefault();const epoch=regSessionEpoch;$("regSaveOrigin").disabled=true;
- try{const d=await api("/origen",{origen:regVal("regOrigin")});if(epoch===regSessionEpoch&&panelSignedIn)notice("regOriginNote","Origen guardado: "+d.origen,"good")}
- catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}finally{$("regSaveOrigin").disabled=false}
+ e.preventDefault();if(regOriginSaving)return;const epoch=regSessionEpoch;regOriginSaving=true;regOriginVersion++;$("regSaveOrigin").disabled=$("regOrigin").disabled=true;regClearChoices("regOrigin");
+ try{const d=await api("/origen",{origen:regRequireChoice("regOrigin")});if(epoch===regSessionEpoch&&panelSignedIn){regChoice("regOrigin",d.origen);notice("regOriginNote","Origen guardado: "+d.origen,"good")}}
+ catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}finally{regOriginSaving=false;$("regSaveOrigin").disabled=$("regOrigin").disabled=false}
 });
 async function regRefresh(){
  if(regReading||!panelSignedIn)return;
@@ -498,18 +563,18 @@ async function regRefresh(){
 }
 $("regForm").addEventListener("submit",async e=>{
  e.preventDefault();if(regBusy)return;regBusy=true;const epoch=regSessionEpoch;$("regSend").disabled=true;
- try{await login();const origin=await api("/origen");if(!origin.origen)throw Error("Guarda primero la agencia de origen del día.");if(epoch!==regSessionEpoch||!panelSignedIn)return;
- const registro={destino:regVal("regDestino"),dni:regVal("regDni"),nombres:regVal("regNombres"),apellidos:regVal("regApellidos"),celular:regVal("regCelular"),contenido:regVal("regContenido"),clave:regVal("regClave"),paquete:regVal("regPaquete"),referencia:regVal("regReferencia")||null};
- const d=await api("/registrar",{registros:[registro]});if(epoch!==regSessionEpoch||!panelSignedIn)return;$("regJob").value=d.job_id;regFinished="";$("regForm").reset();notice("regMessage","Solicitud recibida. Pendiente de confirmación del dispositivo.","good");await regRefresh();
+ try{const destino=regRequireChoice("regDestino"),contenido=regRequireContent(),origen=regRequireChoice("regOrigin");if(regOriginSaving)throw Error("La agencia de origen se está guardando.");await login();const origin=await api("/origen");if(!origin.origen||origin.origen!==origen)throw Error("Guarda primero la agencia de origen del día.");if(epoch!==regSessionEpoch||!panelSignedIn)return;
+ const registro={destino,dni:regVal("regDni"),nombres:regVal("regNombres"),apellidos:regVal("regApellidos"),celular:regVal("regCelular"),contenido,clave:regVal("regClave"),paquete:regVal("regPaquete"),referencia:regVal("regReferencia")||null};
+ const d=await api("/registrar",{registros:[registro]});if(epoch!==regSessionEpoch||!panelSignedIn)return;$("regJob").value=d.job_id;regFinished="";$("regForm").reset();regClearChoices("regDestino");regChoice("regDestino","");notice("regMessage","Solicitud recibida. Pendiente de confirmación del dispositivo.","good");await regRefresh();
  }catch(e){if(epoch===regSessionEpoch)notice("regMessage",e.message,"error")}finally{regBusy=false;$("regSend").disabled=false}
 });
 $("regRefresh").addEventListener("click",regRefresh);
 $("regJob").addEventListener("input",()=>{regFinished="";notice("regResult","Pulsa Actualizar para consultar.")});
-$("login").addEventListener("click",()=>login().then(regLoadOrigin).catch(()=>{}));
-$("clear").addEventListener("click",()=>{regSessionEpoch++;$("regForm").reset();$("regOriginForm").reset();$("regJob").value="";regFinished="";notice("regOriginNote","Selecciona la agencia de origen.");notice("regMessage","Sesión cerrada.");notice("regResult","Sin resultados.")});
+$("login").addEventListener("click",()=>login().then(()=>{regLoadOrigin();regLoadContents()}).catch(()=>{}));
+$("clear").addEventListener("click",()=>{regSessionEpoch++;regOriginVersion++;regContentsVersion++;$("regForm").reset();$("regOriginForm").reset();for(const id of ["regOrigin","regDestino"]){regClearChoices(id);regChoice(id,"")}$("regContenido").replaceChildren(new Option("Selecciona un contenido",""));$("regJob").value="";regFinished="";notice("regOriginNote","Selecciona la agencia de origen.");notice("regMessage","Sesión cerrada.");notice("regResult","Sin resultados.")});
 setInterval(()=>{if(panelSignedIn&&!document.hidden&&regVal("regJob")!==regFinished)regRefresh()},10000);
 
-checkSession().then(()=>{workerStatus();regLoadOrigin()});
+checkSession().then(()=>{workerStatus();regLoadOrigin();regLoadContents()});
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
 from registro import montar
