@@ -1,4 +1,7 @@
 import os
+import hashlib
+import hmac
+import threading
 import secrets
 import time
 import uuid
@@ -30,7 +33,7 @@ def auth_cliente(x_api_key: Optional[str] = Header(None)):
 
 
 def auth_worker(x_worker_key: Optional[str] = Header(None)):
-    if not _igual(x_worker_key, WORKER_KEY):
+    if not (_igual(x_worker_key, WORKER_KEY) or _valid_device(x_worker_key)):
         raise HTTPException(status_code=401, detail="Worker key inválida")
 
 
@@ -153,6 +156,99 @@ def worker_resultado(r: Resultado):
     return {"ok": True}
 
 
+
+# Vinculacion de dispositivos: aprobacion con clave maestra y credencial propia.
+PAIRINGS: Dict[str, dict] = {}
+PAIR_LOCK = threading.Lock()
+PAIR_TTL = 600
+DEVICE_TTL = 180 * 86400
+
+
+def _device_signature(payload: str) -> str:
+    return hmac.new(WORKER_KEY.encode(), ("worker-device:" + payload).encode(), hashlib.sha256).hexdigest()
+
+
+def _device_token() -> str:
+    payload = "dev1." + secrets.token_hex(16) + "." + str(int(time.time()) + DEVICE_TTL)
+    return payload + "." + _device_signature(payload)
+
+
+def _valid_device(token: Optional[str]) -> bool:
+    if not WORKER_KEY or not token or len(token) > 160:
+        return False
+    try:
+        prefix, device, expires, signature = token.split(".")
+        if prefix != "dev1" or len(device) != 32 or int(expires) <= time.time():
+            return False
+        return _igual(signature, _device_signature(".".join((prefix, device, expires))))
+    except (ValueError, TypeError):
+        return False
+
+
+def _pair_cleanup():
+    for code in list(PAIRINGS):
+        if PAIRINGS[code]["expires"] <= time.time():
+            del PAIRINGS[code]
+
+
+def auth_pair_admin(x_worker_key: Optional[str] = Header(None)):
+    if not _igual(x_worker_key, WORKER_KEY):
+        raise HTTPException(401, "Clave maestra incorrecta")
+
+
+class PairApprove(BaseModel):
+    codigo: str = Field(..., min_length=12, max_length=12)
+
+
+class PairClaim(PairApprove):
+    secreto: str = Field(..., min_length=43, max_length=64)
+
+
+@app.post("/vinculacion/iniciar")
+def pair_start():
+    if not WORKER_KEY:
+        raise HTTPException(503, "Vinculacion no configurada")
+    with PAIR_LOCK:
+        _pair_cleanup()
+        if len(PAIRINGS) >= 100:
+            raise HTTPException(429, "Demasiadas vinculaciones pendientes")
+        code = secrets.token_hex(6).upper()
+        secret = secrets.token_urlsafe(32)
+        PAIRINGS[code] = {"hash": hashlib.sha256(secret.encode()).hexdigest(), "expires": time.time() + PAIR_TTL, "approved": False}
+        return {"codigo": code, "secreto": secret, "vence_en": PAIR_TTL}
+
+
+@app.post("/vinculacion/aprobar", dependencies=[Depends(auth_pair_admin)])
+def pair_approve(p: PairApprove):
+    with PAIR_LOCK:
+        _pair_cleanup()
+        item = PAIRINGS.get(p.codigo.upper())
+        if not item:
+            raise HTTPException(404, "Codigo inexistente o vencido")
+        item["approved"] = True
+        return {"ok": True}
+
+
+@app.post("/vinculacion/recoger")
+def pair_claim(p: PairClaim):
+    with PAIR_LOCK:
+        _pair_cleanup()
+        code = p.codigo.upper()
+        item = PAIRINGS.get(code)
+        if not item or not _igual(hashlib.sha256(p.secreto.encode()).hexdigest(), item["hash"]):
+            raise HTTPException(404, "Vinculacion inexistente o vencida")
+        if not item["approved"]:
+            return {"estado": "pendiente"}
+        token = _device_token()
+        del PAIRINGS[code]
+        return {"estado": "vinculado", "token": token, "vence_en": DEVICE_TTL}
+
+
+@app.get("/worker/vinculacion", dependencies=[Depends(auth_worker)])
+def worker_link_status():
+    return {"ok": True}
+
+
 from fastapi.responses import HTMLResponse
 
 
@@ -181,6 +277,16 @@ def panel_rastreo():
 <p class="muted">La clave de cliente es distinta de la clave del dispositivo. No se guarda en el navegador.</p>
 <label for="key">Clave de API del cliente</label>
 <div class="keyrow"><input id="key" type="password" autocomplete="off" placeholder="Introduce tu clave"><button id="clear" type="button">Limpiar</button></div>
+</div>
+<div class="card">
+<h2>Vincular dispositivo Firefox</h2>
+<p class="muted">Genera un código desde el worker. Autoriza aquí únicamente tu propio dispositivo. La clave maestra no se envía a Firefox en el portal de Shalom.</p>
+<form id="pairForm">
+<label for="pairCode">Código temporal del dispositivo</label><input id="pairCode" maxlength="12" minlength="12" required autocomplete="off" placeholder="12 caracteres">
+<label for="pairMaster">Clave maestra WORKER_KEY de Render</label><input id="pairMaster" type="password" required autocomplete="off" placeholder="Clave maestra">
+<button id="pairApprove" type="submit" class="full">Autorizar dispositivo</button>
+</form>
+<p class="notice" id="pairMessage" role="status" aria-live="polite" style="margin-top:15px">El código vence después de 10 minutos.</p>
 </div>
 <div class="card">
 <h2>Nueva consulta</h2>
@@ -227,6 +333,17 @@ $("refresh").addEventListener("click",refresh);
 setInterval(()=>{const job=$("job").value.trim();if($("autoRefresh").checked&&$("key").value.trim()&&job&&job!==finishedJob&&!document.hidden&&!refreshing)refresh()},10000);
 $("clear").addEventListener("click",()=>{finishedJob="";lastJob="";$("key").value="";$("order").value="";$("code").value="";$("lines").value="";$("job").value="";resetResults();notice("message","Clave eliminada de la página.");notice("resultNote","Aún no se ha seleccionado una solicitud.");$("key").focus()});
 $("copyjob").addEventListener("click",async()=>{const job=$("job").value.trim();if(!job)return;try{await navigator.clipboard.writeText(job);notice("resultNote","Identificador copiado.","good")}catch{$("job").select();notice("resultNote","Selecciona y copia el identificador manualmente.")}});
+
+$("pairForm").addEventListener("submit",async e=>{
+ e.preventDefault();const codigo=$("pairCode").value.trim().toUpperCase(),master=$("pairMaster").value.trim();
+ if(!/^[A-F0-9]{12}$/.test(codigo)||!master){notice("pairMessage","Revisa el código y la clave maestra.","error");return}
+ $("pairApprove").disabled=true;try{
+ const r=await fetch("/vinculacion/aprobar",{method:"POST",headers:{"Content-Type":"application/json","X-Worker-Key":master},body:JSON.stringify({codigo}),cache:"no-store"});
+ const d=await r.json();if(!r.ok||!d.ok)throw Error(typeof d.detail==="string"?d.detail:"No se pudo autorizar");
+ notice("pairMessage","Dispositivo autorizado. Regresa a Firefox para completar la vinculación.","good");$("pairCode").value="";
+ }catch(e){notice("pairMessage",e.message,"error")}finally{$("pairMaster").value="";$("pairApprove").disabled=false}
+});
+
 health();
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
