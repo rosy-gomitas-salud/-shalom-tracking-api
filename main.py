@@ -344,7 +344,7 @@ def panel_rastreo():
 </style>
 </head>
 <body>
-<header><div class="head"><div class="brand"><div class="mark" aria-hidden="true">S</div><div><h1>Centro de rastreo</h1><div class="sub">Shalom · Panel independiente de consultas</div></div></div><div class="connection"><span id="dot" class="dot"></span><span id="health">Comprobando servidor…</span></div></div></header>
+<header><div class="head"><div class="brand"><div class="mark" aria-hidden="true">S</div><div><h1>Centro de rastreo y registro</h1><div class="sub">Shalom · Panel independiente de consultas</div></div></div><div class="connection"><span id="dot" class="dot"></span><span id="health">Comprobando servidor…</span></div></div></header>
 <main>
 <p class="intro">Envía consultas al dispositivo autorizado y revisa los resultados verificados desde Firefox.</p>
 <div class="layout">
@@ -364,6 +364,30 @@ def panel_rastreo():
 <button id="pairApprove" type="submit" class="full">Autorizar dispositivo</button>
 </form>
 <p class="notice" id="pairMessage" role="status" aria-live="polite" style="margin-top:15px">El código vence después de 10 minutos.</p>
+</div>
+<div class="card" id="registroEnvios">
+<h2>Registrar envíos</h2>
+<p class="muted">Registro individual de un envío autorizado. El número oficial solo se muestra cuando el dispositivo confirma el registro.</p>
+<form id="regOriginForm">
+<label for="regOrigin">Agencia de origen del día</label>
+<div class="row"><input class="grow" id="regOrigin" minlength="2" maxlength="120" required placeholder="Nombre exacto de la agencia"><button type="submit" id="regSaveOrigin">Guardar</button></div>
+</form>
+<p class="notice" id="regOriginNote" role="status">Selecciona la agencia de origen.</p>
+<form id="regForm" autocomplete="off">
+<label for="regDestino">Agencia de destino</label><input id="regDestino" minlength="2" maxlength="160" required placeholder="Nombre exacto de la agencia">
+<label for="regDni">DNI del destinatario</label><input id="regDni" inputmode="numeric" pattern="[0-9]{8}" maxlength="8" required placeholder="8 dígitos">
+<label for="regNombres">Nombres</label><input id="regNombres" maxlength="80" required>
+<label for="regApellidos">Apellidos</label><input id="regApellidos" maxlength="80" required>
+<label for="regCelular">Celular</label><input id="regCelular" inputmode="tel" pattern="[0-9]{9}" maxlength="9" required placeholder="9 dígitos">
+<label for="regContenido">Contenido del envío</label><input id="regContenido" minlength="2" maxlength="80" required>
+<label for="regPaquete">Tipo de paquete</label><input id="regPaquete" value="XXS" maxlength="20" required>
+<label for="regClave">Clave de recojo</label><input id="regClave" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+<label for="regReferencia">Referencia del pedido (opcional)</label><input id="regReferencia" maxlength="60">
+<button class="primary full" type="submit" id="regSend">Enviar solicitud de registro</button>
+</form>
+<p class="notice" id="regMessage" role="status" aria-live="polite">No se ha enviado una solicitud.</p>
+<label for="regJob">Identificador de registro</label><div class="row"><input id="regJob" class="grow" maxlength="64" placeholder="Identificador de solicitud"><button type="button" id="regRefresh">Actualizar</button></div>
+<p class="notice" id="regResult" role="status" aria-live="polite">Sin resultados.</p>
 </div>
 <div class="card">
 <h2>Nueva consulta</h2>
@@ -449,7 +473,43 @@ async function workerStatus(){
 setInterval(()=>{if(!document.hidden)workerStatus()},10000);
 
 health();
-checkSession().then(workerStatus);
+
+let regBusy=false,regReading=false,regFinished="",regSessionEpoch=0;
+const regVal=id=>$(id).value.trim();
+async function regLoadOrigin(){
+ if(!panelSignedIn)return;
+ const epoch=regSessionEpoch;
+ try{const d=await api("/origen");if(epoch!==regSessionEpoch||!panelSignedIn)return;$("regOrigin").value=d.origen||"";notice("regOriginNote",d.origen?"Origen de hoy: "+d.origen:"Selecciona la agencia de origen de hoy.",d.origen?"good":"")}catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}
+}
+$("regOriginForm").addEventListener("submit",async e=>{
+ e.preventDefault();const epoch=regSessionEpoch;$("regSaveOrigin").disabled=true;
+ try{const d=await api("/origen",{origen:regVal("regOrigin")});if(epoch===regSessionEpoch&&panelSignedIn)notice("regOriginNote","Origen guardado: "+d.origen,"good")}
+ catch(e){if(epoch===regSessionEpoch)notice("regOriginNote",e.message,"error")}finally{$("regSaveOrigin").disabled=false}
+});
+async function regRefresh(){
+ if(regReading||!panelSignedIn)return;
+ const job=regVal("regJob"),epoch=regSessionEpoch;if(!job)return;
+ regReading=true;$("regRefresh").disabled=true;
+ try{const d=await api("/registros/"+encodeURIComponent(job));if(epoch!==regSessionEpoch||!panelSignedIn||regVal("regJob")!==job)return;
+ const items=Array.isArray(d.registros)?d.registros:[];const estados={pendiente:"Pendiente",en_proceso:"En proceso",registrado:"Registrado",error:"Error"};
+ const msg=items.map(x=>(estados[x.estado]||"Desconocido")+(x.estado==="registrado"&&x.n_registro?" · N.° "+x.n_registro:"")+(x.estado==="error"?" · "+(x.error||"Error desconocido"):"")).join(" / ");
+ regFinished=d.completo?job:"";notice("regResult",msg||"Sin resultados.",items.some(x=>x.estado==="error")?"error":d.completo&&items.length?"good":"");
+ }catch(e){if(epoch===regSessionEpoch)notice("regResult",e.message,"error")}finally{regReading=false;$("regRefresh").disabled=false}
+}
+$("regForm").addEventListener("submit",async e=>{
+ e.preventDefault();if(regBusy)return;regBusy=true;const epoch=regSessionEpoch;$("regSend").disabled=true;
+ try{await login();const origin=await api("/origen");if(!origin.origen)throw Error("Guarda primero la agencia de origen del día.");if(epoch!==regSessionEpoch||!panelSignedIn)return;
+ const registro={destino:regVal("regDestino"),dni:regVal("regDni"),nombres:regVal("regNombres"),apellidos:regVal("regApellidos"),celular:regVal("regCelular"),contenido:regVal("regContenido"),clave:regVal("regClave"),paquete:regVal("regPaquete"),referencia:regVal("regReferencia")||null};
+ const d=await api("/registrar",{registros:[registro]});if(epoch!==regSessionEpoch||!panelSignedIn)return;$("regJob").value=d.job_id;regFinished="";$("regForm").reset();notice("regMessage","Solicitud recibida. Pendiente de confirmación del dispositivo.","good");await regRefresh();
+ }catch(e){if(epoch===regSessionEpoch)notice("regMessage",e.message,"error")}finally{regBusy=false;$("regSend").disabled=false}
+});
+$("regRefresh").addEventListener("click",regRefresh);
+$("regJob").addEventListener("input",()=>{regFinished="";notice("regResult","Pulsa Actualizar para consultar.")});
+$("login").addEventListener("click",()=>login().then(regLoadOrigin).catch(()=>{}));
+$("clear").addEventListener("click",()=>{regSessionEpoch++;$("regForm").reset();$("regOriginForm").reset();$("regJob").value="";regFinished="";notice("regOriginNote","Selecciona la agencia de origen.");notice("regMessage","Sesión cerrada.");notice("regResult","Sin resultados.")});
+setInterval(()=>{if(panelSignedIn&&!document.hidden&&regVal("regJob")!==regFinished)regRefresh()},10000);
+
+checkSession().then(()=>{workerStatus();regLoadOrigin()});
 </script>
 </body></html>""", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
 from registro import montar
