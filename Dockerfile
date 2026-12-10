@@ -12,7 +12,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt \
+# libatomic1: la necesita el driver Node de Playwright en imágenes slim
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libatomic1 \
+    && pip install -r requirements.txt \
     && playwright install --with-deps --only-shell chromium \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/* /root/.cache
