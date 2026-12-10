@@ -50,3 +50,46 @@ async def rastreo(data: RastreoEntrada):
 @app.get('/api/v1/debug-chrome', response_model=Diagnostico, dependencies=[Depends(authorize)])
 async def debug_chrome():
     return await tracker.debug()
+
+
+# Optional deployment smoke test. Does not submit an order or bypass restrictions.
+import asyncio
+import logging
+import os
+
+_smoke_task = None
+_smoke_log = logging.getLogger("uvicorn.error")
+
+async def _deployment_smoke_test():
+    await asyncio.sleep(2)
+    try:
+        async with tracker.slot():
+            async with tracker.browser_page() as (browser, page):
+                await page.goto("about:blank")
+                _smoke_log.info("SMOKE_CHROME_OK version=%s", browser.version)
+    except TrackerError as exc:
+        _smoke_log.warning("SMOKE_CHROME_FAILED code=%s", exc.code)
+        return
+    except Exception as exc:
+        _smoke_log.warning("SMOKE_CHROME_FAILED type=%s", type(exc).__name__)
+        return
+    await asyncio.sleep(settings.request_interval_seconds + 1)
+    try:
+        result = await tracker.debug()
+        _smoke_log.info("SMOKE_SHALOM_RESULT http=%s carga=%s", result.http_status, result.estado_carga)
+    except TrackerError as exc:
+        _smoke_log.warning("SMOKE_SHALOM_FAILED code=%s status=%s", exc.code, exc.status)
+    except Exception as exc:
+        _smoke_log.warning("SMOKE_SHALOM_FAILED type=%s", type(exc).__name__)
+
+@app.on_event("startup")
+async def _start_smoke_test():
+    global _smoke_task
+    if os.getenv("STARTUP_SMOKE_TEST", "false").lower() == "true":
+        _smoke_task = asyncio.create_task(_deployment_smoke_test())
+
+@app.on_event("shutdown")
+async def _stop_smoke_test():
+    if _smoke_task and not _smoke_task.done():
+        _smoke_task.cancel()
+        await asyncio.gather(_smoke_task, return_exceptions=True)
