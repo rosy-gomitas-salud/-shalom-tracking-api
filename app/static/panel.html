@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Panel · Shalom Tracking API</title>
+<style>
+:root{
+  --bg:#f4f6f9;--surface:#fff;--surface-2:#f0f2f6;--border:#e2e6ee;--text:#121826;--muted:#5d6678;
+  --brand:#2457d6;--brand-soft:#e7eefc;--ok:#13804b;--ok-soft:#e3f5ec;--warn:#a35f00;--warn-soft:#fdf1dc;
+  --bad:#c0262d;--bad-soft:#fde8e8;--info:#3d5a80;--info-soft:#e8eef6;--radius:14px;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0e1117;--surface:#161b24;--surface-2:#1d2430;--border:#2a3240;--text:#e8ecf3;--muted:#98a2b5;
+  --brand:#6f9bff;--brand-soft:#1b2742;--ok:#4cc98a;--ok-soft:#10291d;--warn:#f0b04a;--warn-soft:#2e2310;
+  --bad:#ff6b6b;--bad-soft:#331617;--info:#8fb0dd;--info-soft:#18222f;
+}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+header{position:sticky;top:0;z-index:10;background:var(--surface);border-bottom:1px solid var(--border)}
+.top{display:flex;align-items:center;gap:10px;padding:12px 16px;max-width:980px;margin:0 auto}
+.logo{width:34px;height:34px;border-radius:10px;background:var(--brand);color:#fff;display:grid;place-items:center;font-weight:700}
+.top h1{font-size:16px;margin:0;line-height:1.2}.top small{color:var(--muted);font-size:12px}
+.grow{flex:1}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--surface-2);color:var(--muted);white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-soft);color:var(--ok)}.pill.bad{background:var(--bad-soft);color:var(--bad)}
+.pill.warn{background:var(--warn-soft);color:var(--warn)}.pill.info{background:var(--info-soft);color:var(--info)}
+nav{display:flex;gap:4px;padding:0 12px;max-width:980px;margin:0 auto;overflow-x:auto}
+nav button{border:0;background:none;color:var(--muted);font:inherit;font-weight:600;padding:10px 12px;border-bottom:2px solid transparent;cursor:pointer;white-space:nowrap}
+nav button.on{color:var(--brand);border-color:var(--brand)}
+main{max-width:980px;margin:0 auto;padding:16px}
+section{display:none}section.on{display:block}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 4px}.card .sub{color:var(--muted);font-size:13px;margin:0 0 12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:12px 14px}
+.kpi .l{color:var(--muted);font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.03em}
+.kpi .v{font-size:24px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
+.kpi .h{font-size:12px;color:var(--muted)}
+.rows{display:grid;gap:0}
+.row{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--border);font-size:14px}
+.row:first-child{border-top:0}.row .k{color:var(--muted)}.row .v{text-align:right;overflow-wrap:anywhere;font-weight:500}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;font-weight:600;padding:10px 14px;border-radius:10px;cursor:pointer}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn:disabled{opacity:.55;cursor:wait}
+.btn.sm{padding:6px 10px;font-size:13px}
+label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:0 0 4px}
+input{width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+input:focus{outline:2px solid var(--brand-soft);border-color:var(--brand)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.finding{display:flex;gap:10px;padding:12px;border-radius:12px;margin-top:10px;border:1px solid var(--border)}
+.finding .ic{flex:none;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-weight:800;font-size:14px}
+.finding.critico .ic{background:var(--bad-soft);color:var(--bad)}.finding.aviso .ic{background:var(--warn-soft);color:var(--warn)}
+.finding.ok .ic{background:var(--ok-soft);color:var(--ok)}.finding.info .ic{background:var(--info-soft);color:var(--info)}
+.finding b{display:block;font-size:14px}.finding p{margin:3px 0 0;color:var(--muted);font-size:13px}
+.finding .fix{margin-top:6px;font-size:13px;color:var(--text)}
+.finding .fix:before{content:"Mejora: ";font-weight:700;color:var(--brand)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.progress{display:none;align-items:center;gap:10px;margin-top:12px;color:var(--muted);font-size:13px}
+.progress.on{display:flex}
+.bar{flex:1;height:6px;border-radius:6px;background:var(--surface-2);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--brand);transition:width .9s linear}
+.timeline{list-style:none;margin:8px 0 0;padding:0}
+.timeline li{position:relative;padding:0 0 14px 22px}
+.timeline li:before{content:"";position:absolute;left:5px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--border)}
+.timeline li:after{content:"";position:absolute;left:9px;top:18px;bottom:0;width:2px;background:var(--border)}
+.timeline li:last-child:after{display:none}
+.timeline li.last:before{background:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
+.timeline .d{font-size:12px;color:var(--muted)}.timeline .t{font-weight:600}.timeline .p{font-size:13px;color:var(--muted)}
+.state{font-size:20px;font-weight:700;margin:4px 0 10px}
+.route{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-weight:600;margin-bottom:6px}
+.route span{background:var(--surface-2);padding:6px 10px;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--border);vertical-align:top}
+th{color:var(--muted);font-weight:600;border-top:0}
+.tablewrap{overflow-x:auto}
+details{margin-top:10px}summary{cursor:pointer;color:var(--brand);font-weight:600;font-size:13px}
+pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;font:12px/1.5 var(--mono);max-height:360px;white-space:pre-wrap;word-break:break-word}
+.empty{color:var(--muted);font-size:14px;text-align:center;padding:18px 8px}
+.target{border:1px solid var(--border);border-radius:12px;padding:12px;margin-top:10px}
+.target .hd{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px}
+.target .u{font-family:var(--mono);font-size:12px;word-break:break-all}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
+.toast.on{opacity:1;transform:translateX(-50%)}
+@media (max-width:520px){.grid2{grid-template-columns:1fr}.kpi .v{font-size:21px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="logo">S</div>
+    <div class="grow"><h1>Shalom Tracking API</h1><small id="ver">Panel de control</small></div>
+    <span class="pill" id="salud"><span class="dot"></span>Comprobando…</span>
+  </div>
+  <nav>
+    <button data-tab="resumen" class="on">Resumen</button>
+    <button data-tab="diagnostico">Diagnóstico</button>
+    <button data-tab="rastreo">Probar rastreo</button>
+    <button data-tab="historial">Historial</button>
+    <button data-tab="ajustes">Ajustes</button>
+  </nav>
+</header>
+
+<main>
+<!-- RESUMEN -->
+<section id="resumen" class="on">
+  <div class="kpis" id="kpis"></div>
+  <div class="card">
+    <h2>Salud del sistema</h2>
+    <p class="sub">Hallazgos calculados con el estado actual del servidor y la última prueba de diagnóstico.</p>
+    <div id="hallazgosResumen"><div class="empty">Cargando…</div></div>
+  </div>
+  <div class="card">
+    <h2>Configuración activa</h2>
+    <p class="sub">Valores efectivos en Render (sin contraseñas).</p>
+    <div class="rows" id="config"></div>
+  </div>
+</section>
+
+<!-- DIAGNÓSTICO -->
+<section id="diagnostico">
+  <div class="card">
+    <h2>Diagnóstico de conexión con Shalom</h2>
+    <p class="sub">La prueba rápida tarda unos segundos. La prueba con navegador abre Chromium y puede tardar hasta el límite configurado.</p>
+    <div class="btns">
+      <button class="btn primary" id="btnRapida">Prueba rápida</button>
+      <button class="btn" id="btnNavegador">Prueba con navegador</button>
+      <button class="btn" id="btnInforme" disabled>Copiar informe</button>
+    </div>
+    <div class="progress" id="progDiag"><div class="bar"><i></i></div><span></span></div>
+  </div>
+  <div id="diagResultado"></div>
+</section>
+
+<!-- RASTREO -->
+<section id="rastreo">
+  <div class="card">
+    <h2>Probar un rastreo</h2>
+    <p class="sub">Envía una consulta real a <code>POST /api/v1/rastreo</code>.</p>
+    <div class="grid2">
+      <div><label for="num">N° de orden</label><input id="num" inputmode="text" autocomplete="off" placeholder="Ej. 12345678"></div>
+      <div><label for="cod">Código</label><input id="cod" autocomplete="off" placeholder="Ej. AB12"></div>
+    </div>
+    <button class="btn primary" id="btnRastrear">Rastrear</button>
+    <div class="progress" id="progRastreo"><div class="bar"><i></i></div><span></span></div>
+  </div>
+  <div id="rastreoResultado"></div>
+</section>
+
+<!-- HISTORIAL -->
+<section id="historial">
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div><h2>Últimas consultas en el servidor</h2><p class="sub" style="margin:0">Hasta 50 eventos desde el último reinicio.</p></div>
+      <button class="btn sm" id="btnRefrescar">Actualizar</button>
+    </div>
+    <div class="tablewrap" id="eventos"></div>
+  </div>
+  <div class="card">
+    <h2>Peticiones de esta sesión</h2>
+    <p class="sub">Lo que este panel ha llamado desde que lo abriste.</p>
+    <div class="tablewrap" id="sesion"></div>
+  </div>
+</section>
+
+<!-- AJUSTES -->
+<section id="ajustes">
+  <div class="card">
+    <h2>Clave de la API</h2>
+    <p class="sub">Solo si configuraste <code>API_KEY</code> en Render. Se guarda en este navegador.</p>
+    <label for="key">X-API-Key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="(vacío si no usas clave)">
+    <div class="btns" style="margin-top:10px">
+      <button class="btn primary" id="btnKey">Guardar</button>
+      <a class="btn" href="/docs" style="text-decoration:none">Abrir /docs</a>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Variables útiles en Render</h2>
+    <p class="sub">Environment → Edit. Se aplican tras el redeploy automático.</p>
+    <div class="rows">
+      <div class="row"><span class="k">SHALOM_EMAIL / SHALOM_PASSWORD</span><span class="v">Sesión Shalom Pro</span></div>
+      <div class="row"><span class="k">BROWSER_TOTAL_TIMEOUT_S</span><span class="v">Límite del navegador</span></div>
+      <div class="row"><span class="k">MODO_CONEXION</span><span class="v">auto · http · navegador</span></div>
+      <div class="row"><span class="k">BLOQUEAR_CSS</span><span class="v">false si no aparece el formulario</span></div>
+      <div class="row"><span class="k">SEL_NUMERO / SEL_CODIGO</span><span class="v">Selectores del formulario</span></div>
+      <div class="row"><span class="k">INCLUIR_DATOS_CRUDOS</span><span class="v">true para depurar respuestas</span></div>
+    </div>
+  </div>
+</section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store = {
+  get(k){ try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set(k,v){ try { localStorage.setItem(k, v); } catch {} }
+};
+const S = { estado:null, debug:null, sesion:[], informe:"" };
+
+function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("on"); setTimeout(()=>t.classList.remove("on"),2200); }
+function pill(cls, txt){ return `<span class="pill ${cls}"><span class="dot"></span>${esc(txt)}</span>`; }
+function fmtMs(ms){ if(ms==null) return "—"; return ms<1000? `${ms} ms` : `${(ms/1000).toFixed(1)} s`; }
+function fmtUptime(s){ const h=Math.floor(s/3600), m=Math.floor(s%3600/60); return h? `${h} h ${m} min` : `${m} min`; }
+function hora(iso){ try { return new Date(iso).toLocaleTimeString("es-PE",{hour:"2-digit",minute:"2-digit",second:"2-digit"}); } catch { return iso; } }
+
+/* ---------- llamadas a la API ---------- */
+async function api(path, opts = {}){
+  const headers = {"Accept":"application/json", ...(opts.headers||{})};
+  const key = store.get("apiKey"); if (key) headers["X-API-Key"] = key;
+  const ctrl = new AbortController(); const limite = opts.timeout || 180000;
+  const timer = setTimeout(()=>ctrl.abort(), limite);
+  const t0 = performance.now(); let status = 0, data = null, error = null;
+  try {
+    const r = await fetch(path, {...opts, headers, signal: ctrl.signal});
+    status = r.status;
+    const txt = await r.text();
+    try { data = JSON.parse(txt); } catch { data = {texto: txt.slice(0,500)}; }
+  } catch(e){ error = e.name === "AbortError" ? `Sin respuesta en ${limite/1000} s` : `Red: ${e.message}`; }
+  finally { clearTimeout(timer); }
+  const ms = Math.round(performance.now() - t0);
+  S.sesion.unshift({hora:new Date().toISOString(), metodo:opts.method||"GET", ruta:path, status, ms, error});
+  renderSesion();
+  return {status, data, error, ms, ok: !error && status>=200 && status<300};
+}
+
+function progreso(el, segundosMax, texto){
+  const box=$(el), bar=$(".bar i",box), lab=$("span",box); box.classList.add("on");
+  const t0=Date.now();
+  const tick=()=>{ const s=Math.floor((Date.now()-t0)/1000);
+    bar.style.width=Math.min(100, s/segundosMax*100)+"%"; lab.textContent=`${texto} · ${s} s`; };
+  tick(); const id=setInterval(tick,1000);
+  return ()=>{ clearInterval(id); box.classList.remove("on"); bar.style.width="0"; };
+}
+
+/* ---------- análisis: convierte datos en hallazgos ---------- */
+function analizar(est, dbg){
+  const f = []; const add=(nivel,titulo,detalle,mejora)=>f.push({nivel,titulo,detalle,mejora});
+  if (est){
+    const c = est.contadores||{}; const total=c.total||0;
+    if (total){
+      const tasa = Math.round((c.ok||0)/total*100);
+      if (tasa < 50) add("critico", `Solo ${tasa}% de consultas exitosas`, `${c.error||0} de ${total} consultas fallaron desde el último reinicio.`, "Revisa el Historial para ver el tipo de error más repetido.");
+      else if (tasa < 90) add("aviso", `${tasa}% de consultas exitosas`, `${c.error||0} errores de ${total}.`, "Revisa los errores en el Historial.");
+      else add("ok", `${tasa}% de consultas exitosas`, `${total} consultas desde el último reinicio.`);
+      if (c["error:ShalomError"] && (est.eventos||[]).some(e=>e.status===504))
+        add("critico","Consultas cortadas por tiempo (504)","El navegador no termina dentro del límite. Render Free solo da 0.1 CPU.","Mover el servicio a un hosting con más CPU (p. ej. Hugging Face Spaces, 2 CPU gratis) o subir BROWSER_TOTAL_TIMEOUT_S.");
+      if (c["error:BloqueoDetectado"]) add("critico","Shalom bloqueó consultas", `${c["error:BloqueoDetectado"]} consultas rechazadas por verificación de seguridad.`, "Configura SHALOM_EMAIL y SHALOM_PASSWORD para buscar con sesión de Shalom Pro.");
+      const lentas = (est.eventos||[]).filter(e=>e.ok && !e.desde_cache && e.duracion_ms>30000).length;
+      if (lentas) add("aviso", `${lentas} consultas lentas (> 30 s)`, "Las consultas con navegador son lentas en el plan gratuito.", "La caché de 10 min evita repetirlas; más CPU las acelera.");
+    } else add("info","Aún no hay consultas","Los contadores se reinician cada vez que Render reinicia o duerme el servicio.","Usa la pestaña «Probar rastreo».");
+    if (!est.sesion_pro_configurada) add("aviso","Sin sesión de Shalom Pro","La página de rastreo y su reCAPTCHA suelen exigir sesión iniciada.","Agrega SHALOM_EMAIL y SHALOM_PASSWORD en Render → Environment.");
+    else if (!est.sesion_pro_activa) add("info","Sesión Pro configurada, aún no activa","El login se hace dentro del navegador en la primera consulta y dura ~25 min.");
+    else add("ok","Sesión Shalom Pro activa","El token de sesión está vigente.");
+    if (est.http_en_pausa) add("info","Método rápido (HTTP) en pausa",`Shalom lo rechazó hace poco; se reintentará en ${Math.ceil(est.http_pausa_restante_s/60)} min.`,"Es normal mientras Shalom exija reCAPTCHA: las consultas van directo al navegador.");
+    if (!est.api_key_activa) add("aviso","API pública sin clave","Cualquiera con la URL puede usarla y consumir tus recursos de Render.","Define API_KEY en Render y guárdala en Ajustes.");
+  }
+  if (dbg){
+    (dbg.objetivos||[]).forEach(o=>{
+      if (o.error) add("critico",`No se pudo abrir ${o.url}`, o.error, "Revisa que la URL sea correcta (SHALOM_TRACKING_URL).");
+      else if (o.status>=400) add("critico",`${o.url} respondió ${o.status}`, (o.retos_detectados||[]).join(", ")||"Sin detalles.", "Shalom podría estar bloqueando la IP del servidor.");
+      if (o.tiempo_ms>5000) add("aviso",`Respuesta lenta de Shalom (${fmtMs(o.tiempo_ms)})`, o.url);
+      const duros=(o.retos_detectados||[]).filter(r=>["cloudflare","turnstile","ddos-guard","incapsula","sucuri"].includes(r));
+      if (duros.length) add("critico","Protección anti-bot detectada", duros.join(", "), "Esa protección exige navegador; el método HTTP no la pasará.");
+    });
+    const p = dbg.prueba_api;
+    if (p){
+      const msg = String(p.respuesta||"").toLowerCase();
+      if (p.status===403 && (msg.includes("validar tu conexion")||msg.includes("validar tu conexión")))
+        add("critico","Búsqueda directa rechazada (403)","Shalom exige un token de sesión de la página (X-Proxy-Token) y reCAPTCHA v3 que solo genera un navegador real.","El método rápido no funcionará: hace falta el navegador (o tu Firefox con el script).");
+      else if (p.status===403 && msg.includes("seguridad"))
+        add("critico","reCAPTCHA rechazado (403)","Shalom no aceptó la verificación de seguridad.","Usar sesión de Shalom Pro o un navegador real.");
+      else if (p.status && p.status<400) add("ok","El endpoint de búsqueda acepta peticiones directas",`HTTP ${p.status}`);
+      else if (p.error) add("critico","No se pudo llamar al endpoint de búsqueda", p.error);
+    }
+    const n = dbg.navegador;
+    if (n){
+      if (n.error){
+        if (/no termin/i.test(n.error)) add("critico","Chromium no terminó a tiempo", n.error, "Render Free (0.1 CPU) es insuficiente para el navegador. Opción gratuita: Hugging Face Spaces (2 CPU).");
+        else add("critico","El navegador falló al iniciar", n.error, "Revisa los logs de Render; suele ser falta de memoria o una librería del sistema.");
+      } else {
+        add("ok",`Chromium abrió la página en ${fmtMs(n.tiempo_ms)}`, `HTTP ${n.status} · stealth: ${n.stealth}`);
+        if (n.webdriver) add("aviso","El navegador se delata como automatizado","navigator.webdriver = true", "Revisar que playwright-stealth esté instalado.");
+        if (!n.grecaptcha_cargado) add("critico","reCAPTCHA no cargó en el navegador","Sin reCAPTCHA la web no puede generar el token de búsqueda.","Pon BLOQUEAR_CSS=false y revisa que no se bloqueen dominios de Google.");
+        if (!n.formulario_numero || !n.formulario_codigo) add("critico","No se encontró el formulario de rastreo",`Campos encontrados: número ${n.formulario_numero}, código ${n.formulario_codigo}.`,"Puede requerir sesión (SHALOM_EMAIL/PASSWORD) o hay que ajustar SEL_NUMERO y SEL_CODIGO.");
+        else add("ok","Formulario de rastreo encontrado","Campos de número y código visibles.");
+      }
+    }
+  }
+  const orden={critico:0,aviso:1,info:2,ok:3};
+  return f.sort((a,b)=>orden[a.nivel]-orden[b.nivel]);
+}
+
+function renderHallazgos(lista){
+  if (!lista.length) return '<div class="empty">Sin hallazgos todavía.</div>';
+  const ic={critico:"!",aviso:"▲",info:"i",ok:"✓"};
+  return lista.map(h=>`<div class="finding ${h.nivel}"><div class="ic">${ic[h.nivel]}</div><div>
+    <b>${esc(h.titulo)}</b>${h.detalle?`<p>${esc(h.detalle)}</p>`:""}${h.mejora?`<div class="fix">${esc(h.mejora)}</div>`:""}</div></div>`).join("");
+}
+
+/* ---------- resumen ---------- */
+async function cargarEstado(){
+  const r = await api("/api/v1/estado");
+  if (!r.ok){
+    $("#hallazgosResumen").innerHTML = renderHallazgos([{nivel:"critico",titulo:`No se pudo leer el estado (${r.status||"sin conexión"})`,detalle:r.error||r.data?.error||"",mejora:r.status===401?"Guarda tu API key en Ajustes.":"Si el servicio estaba dormido, espera ~1 min y actualiza."}]);
+    return;
+  }
+  S.estado = r.data; const e=r.data, c=e.contadores||{};
+  $("#ver").textContent = `v${e.version} · activo hace ${fmtUptime(e.uptime_s)}`;
+  const total=c.total||0, tasa= total? Math.round((c.ok||0)/total*100)+"%" : "—";
+  const conDur=(e.eventos||[]).filter(x=>x.ok&&!x.desde_cache);
+  const prom = conDur.length? Math.round(conDur.reduce((a,x)=>a+x.duracion_ms,0)/conDur.length) : null;
+  $("#kpis").innerHTML = [
+    ["Consultas", total, "desde el reinicio"],
+    ["Éxito", tasa, `${c.ok||0} correctas`],
+    ["Errores", c.error||0, topError(c)],
+    ["Tiempo medio", fmtMs(prom), "sin contar caché"],
+    ["En caché", e.cache.entradas, `TTL ${e.cache.ttl_s/60} min`],
+  ].map(([l,v,h])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="h">${esc(h)}</div></div>`).join("");
+  const si=(b)=>b?pill("ok","Sí"):pill("","No");
+  $("#config").innerHTML = [
+    ["Modo de conexión", esc(e.modo_conexion)],
+    ["Método rápido (HTTP)", e.http_en_pausa? pill("warn",`En pausa ${Math.ceil(e.http_pausa_restante_s/60)} min`) : pill("ok","Disponible")],
+    ["Sesión Shalom Pro configurada", si(e.sesion_pro_configurada)],
+    ["Sesión Shalom Pro activa", si(e.sesion_pro_activa)],
+    ["API key activa", si(e.api_key_activa)],
+    ["Límite total del navegador", `${e.limites.timeout_total_navegador_s} s`],
+    ["Bloquear CSS", e.limites.bloquear_css?"Sí":"No"],
+    ["Página de rastreo", esc(e.urls.pagina)],
+    ["Endpoint de búsqueda", esc(e.urls.busqueda)],
+  ].map(([k,v])=>`<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+  $("#hallazgosResumen").innerHTML = renderHallazgos(analizar(S.estado, S.debug));
+  renderEventos();
+}
+function topError(c){
+  const errs=Object.entries(c).filter(([k])=>k.startsWith("error:")).sort((a,b)=>b[1]-a[1]);
+  return errs.length? `más común: ${errs[0][0].slice(6)}` : "ninguno";
+}
+
+async function salud(){
+  const r = await api("/health",{timeout:90000}); const el=$("#salud");
+  el.className = "pill "+(r.ok?"ok":"bad");
+  el.innerHTML = `<span class="dot"></span>${r.ok?`En línea · ${fmtMs(r.ms)}`:"Sin respuesta"}`;
+}
+
+/* ---------- diagnóstico ---------- */
+async function diagnostico(navegador){
+  const b1=$("#btnRapida"), b2=$("#btnNavegador"); b1.disabled=b2.disabled=true;
+  const lim = navegador? (S.estado?.limites?.timeout_total_navegador_s||90)+15 : 30;
+  const fin = progreso("#progDiag", lim, navegador? "Abriendo Chromium en el servidor":"Consultando a Shalom");
+  const r = await api(`/api/v1/debug-conexion?probar_api=true${navegador?"&navegador=true":""}`, {timeout:(lim+60)*1000});
+  fin(); b1.disabled=b2.disabled=false;
+  if (!r.ok){ $("#diagResultado").innerHTML = `<div class="card">${renderHallazgos([{nivel:"critico",titulo:`Diagnóstico falló (${r.status||"sin respuesta"})`,detalle:r.error||JSON.stringify(r.data).slice(0,300)}])}</div>`; return; }
+  S.debug = r.data; renderDiagnostico(r.data, r.ms);
+  $("#hallazgosResumen").innerHTML = renderHallazgos(analizar(S.estado, S.debug));
+  $("#btnInforme").disabled=false;
+}
+
+function renderDiagnostico(d, ms){
+  const hall = analizar(null, d);
+  const crit = hall.filter(h=>h.nivel==="critico").length;
+  let html = `<div class="card"><h2>Hallazgos</h2><p class="sub">Prueba completada en ${fmtMs(ms)} · ${crit? `${crit} problema(s) crítico(s)`:"sin problemas críticos"}</p>${renderHallazgos(hall)}</div>`;
+  html += `<div class="card"><h2>Páginas de Shalom</h2><p class="sub">Petición directa con curl_cffi (huella TLS de ${esc(d.impersonate)}).</p>`;
+  (d.objetivos||[]).forEach(o=>{
+    const st = o.error? pill("bad","Error") : pill(o.status<400?"ok":"bad",`HTTP ${o.status}`);
+    const retos = (o.retos_detectados||[]).length? (o.retos_detectados).map(x=>pill("warn",x)).join(" ") : pill("ok","ninguno");
+    html += `<div class="target"><div class="hd"><span class="u">${esc(o.url)}</span>${st}</div><div class="rows">
+      <div class="row"><span class="k">Tiempo</span><span class="v">${fmtMs(o.tiempo_ms)}</span></div>
+      <div class="row"><span class="k">Servidor</span><span class="v">${esc(o.servidor||"—")}</span></div>
+      <div class="row"><span class="k">Título</span><span class="v">${esc(o.titulo||"—")}</span></div>
+      <div class="row"><span class="k">Retos detectados</span><span class="v chips">${retos}</span></div>
+      <div class="row"><span class="k">reCAPTCHA sitekey</span><span class="v" style="font-family:var(--mono);font-size:12px">${esc(o.recaptcha_sitekey||"—")}</span></div>
+      <div class="row"><span class="k">Token CSRF en HTML</span><span class="v">${o.csrf_encontrado?"Sí":"No"}</span></div>
+      <div class="row"><span class="k">Cookies</span><span class="v">${Object.keys(o.cookies||{}).length||"ninguna"}</span></div>
+      ${o.error?`<div class="row"><span class="k">Error</span><span class="v">${esc(o.error)}</span></div>`:""}
+    </div></div>`;
+  });
+  html += `</div>`;
+  if (d.prueba_api){
+    const p=d.prueba_api; let msg=p.respuesta||p.error||"";
+    try { const j=JSON.parse(p.respuesta); msg=j.message||j.mensaje||msg; } catch {}
+    html += `<div class="card"><h2>Endpoint de búsqueda</h2><p class="sub">POST de prueba con datos ficticios, sin token.</p><div class="rows">
+      <div class="row"><span class="k">URL</span><span class="v" style="font-family:var(--mono);font-size:12px">${esc(p.url)}</span></div>
+      <div class="row"><span class="k">Respuesta HTTP</span><span class="v">${p.status? pill(p.status<400?"ok":"bad",p.status):"—"}</span></div>
+      <div class="row"><span class="k">Mensaje de Shalom</span><span class="v">${esc(msg)}</span></div></div></div>`;
+  }
+  if (d.navegador){
+    const n=d.navegador;
+    html += `<div class="card"><h2>Navegador (Playwright)</h2><p class="sub">Chromium headless dentro de Render.</p><div class="rows">`;
+    if (n.error) html += `<div class="row"><span class="k">Error</span><span class="v">${esc(n.error)}</span></div><div class="row"><span class="k">Tiempo</span><span class="v">${fmtMs(n.tiempo_ms)}</span></div>`;
+    else {
+      const yn=(b,bueno=true)=> (b===bueno)? pill("ok",b?"Sí":"No") : pill("bad",b?"Sí":"No");
+      html += [
+        ["Estado HTTP", n.status], ["Tiempo", fmtMs(n.tiempo_ms)], ["Título", esc(n.titulo)],
+        ["Stealth", esc(n.stealth)], ["Detectado como bot (webdriver)", yn(!!n.webdriver,false)],
+        ["reCAPTCHA cargado", yn(!!n.grecaptcha_cargado)], ["Campo N° de orden", n.formulario_numero], ["Campo código", n.formulario_codigo],
+        ["Cookies", Object.keys(n.cookies||{}).length], ["Retos", (n.retos_detectados||[]).join(", ")||"ninguno"],
+      ].map(([k,v])=>`<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+    }
+    html += `</div></div>`;
+  }
+  html += `<div class="card"><details><summary>Ver JSON completo</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></div>`;
+  $("#diagResultado").innerHTML = html;
+  S.informe = "INFORME DE DIAGNÓSTICO — Shalom Tracking API\n" + new Date().toLocaleString("es-PE") + "\n\n" +
+    hall.map(h=>`[${h.nivel.toUpperCase()}] ${h.titulo}${h.detalle?" — "+h.detalle:""}${h.mejora?"\n   Mejora: "+h.mejora:""}`).join("\n") +
+    "\n\nDATOS:\n" + JSON.stringify({...d, objetivos:(d.objetivos||[]).map(o=>({...o,fragmento_html:undefined}))}, null, 1);
+}
+
+async function copiarInforme(){
+  try { await navigator.clipboard.writeText(S.informe); toast("Informe copiado"); }
+  catch { const t=document.createElement("textarea"); t.value=S.informe; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove(); toast("Informe copiado"); }
+}
+
+/* ---------- rastreo ---------- */
+const PISTAS = {
+  401:"La API exige clave: guárdala en Ajustes.",
+  404:"Shalom no encontró la orden: revisa número y código.",
+  422:"Datos inválidos: solo letras, números y guiones.",
+  502:"Shalom respondió pero no se pudieron leer los datos. Activa INCLUIR_DATOS_CRUDOS para ver la respuesta.",
+  503:"Shalom bloqueó la consulta (reCAPTCHA). Configura la sesión de Shalom Pro.",
+  504:"El navegador no terminó a tiempo: Render Free tiene muy poca CPU.",
+};
+async function rastrear(){
+  const numero=$("#num").value.trim(), codigo=$("#cod").value.trim();
+  if (!numero||!codigo){ toast("Completa número y código"); return; }
+  store.set("ultNum", numero);
+  const b=$("#btnRastrear"); b.disabled=true;
+  const lim=(S.estado?.limites?.timeout_total_navegador_s||90)+20;
+  const fin=progreso("#progRastreo", lim, "Consultando");
+  const r = await api("/api/v1/rastreo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({numero_orden:numero,codigo}),timeout:(lim+60)*1000});
+  fin(); b.disabled=false;
+  const box=$("#rastreoResultado");
+  if (!r.ok){
+    const d=r.data||{};
+    box.innerHTML = `<div class="card"><h2>La consulta falló</h2><p class="sub">HTTP ${r.status||"—"} · ${fmtMs(r.ms)}</p>${renderHallazgos([{nivel:"critico",titulo:d.error||r.error||(d.detail?JSON.stringify(d.detail):"Error"),detalle:"",mejora:PISTAS[r.status]||"Revisa el Historial y el Diagnóstico."}])}
+      <details><summary>Detalle técnico</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></div>`;
+  } else {
+    const d=r.data; const movs=d.movimientos||[];
+    box.innerHTML = `<div class="card">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+        <span class="pill info"><span class="dot"></span>Orden ${esc(d.numero_orden)}</span>
+        <span>${pill("ok",d.metodo)} ${d.desde_cache?pill("info","desde caché"):""} ${pill("",fmtMs(r.ms))}</span>
+      </div>
+      <div class="state">${esc(d.estado_actual||"Estado no disponible")}</div>
+      <div class="route"><span>${esc(d.agencia_origen||"Origen ?")}</span>→<span>${esc(d.agencia_destino||"Destino ?")}</span></div>
+      <div class="sub">Actualizado: ${esc(d.fecha_actualizacion||"—")}</div>
+      <h2 style="margin-top:14px">Movimientos (${movs.length})</h2>
+      ${movs.length? `<ul class="timeline">${movs.map((m,i)=>`<li class="${i===movs.length-1?"last":""}"><div class="d">${esc(m.fecha||"")}</div><div class="t">${esc(m.descripcion||"")}</div>${m.lugar?`<div class="p">${esc(m.lugar)}</div>`:""}</li>`).join("")}</ul>` : '<div class="empty">Shalom no devolvió movimientos.</div>'}
+      ${(!d.agencia_origen||!d.agencia_destino||!movs.length)? renderHallazgos([{nivel:"aviso",titulo:"Datos incompletos",detalle:"Algunos campos no se reconocieron en la respuesta de Shalom.",mejora:"Activa INCLUIR_DATOS_CRUDOS=true, repite la consulta y envíame el JSON para ajustar el normalizador."}]):""}
+      <details><summary>Ver JSON</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></div>`;
+  }
+  cargarEstado();
+}
+
+/* ---------- historial ---------- */
+function renderEventos(){
+  const ev = S.estado?.eventos||[];
+  $("#eventos").innerHTML = ev.length? `<table><tr><th>Hora</th><th>Orden</th><th>Resultado</th><th>Duración</th><th>Detalle</th></tr>${ev.map(e=>`<tr>
+    <td>${hora(e.hora)}</td><td>${esc(e.orden)}</td>
+    <td>${e.ok? pill("ok", e.desde_cache?"caché":e.metodo) : pill("bad", `${e.status||""} ${e.tipo||"error"}`)}</td>
+    <td>${fmtMs(e.duracion_ms)}</td><td>${esc(e.mensaje||"")}</td></tr>`).join("")}</table>` : '<div class="empty">Sin consultas registradas desde el último reinicio.</div>';
+}
+function renderSesion(){
+  $("#sesion").innerHTML = S.sesion.length? `<table><tr><th>Hora</th><th>Petición</th><th>HTTP</th><th>Tiempo</th></tr>${S.sesion.slice(0,40).map(s=>`<tr>
+    <td>${hora(s.hora)}</td><td style="font-family:var(--mono);font-size:12px">${esc(s.metodo)} ${esc(s.ruta)}</td>
+    <td>${s.error? pill("bad","fallo") : pill(s.status<400?"ok":"bad", s.status)}</td><td>${fmtMs(s.ms)}</td></tr>`).join("")}</table>` : '<div class="empty">Aún no hay peticiones.</div>';
+}
+
+/* ---------- eventos de la interfaz ---------- */
+document.querySelectorAll("nav button").forEach(b=>b.addEventListener("click",()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+  document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.tab));
+  if (b.dataset.tab==="historial"||b.dataset.tab==="resumen") cargarEstado();
+}));
+$("#btnRapida").onclick=()=>diagnostico(false);
+$("#btnNavegador").onclick=()=>diagnostico(true);
+$("#btnInforme").onclick=copiarInforme;
+$("#btnRastrear").onclick=rastrear;
+$("#btnRefrescar").onclick=cargarEstado;
+$("#btnKey").onclick=()=>{ store.set("apiKey",$("#key").value.trim()); toast("Clave guardada"); cargarEstado(); };
+$("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
+
+salud().then(cargarEstado);
+renderSesion();
+</script>
+</body>
+</html>

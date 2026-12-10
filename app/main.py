@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.config import settings
 from app.schemas import DebugConexionResponse, ErrorResponse, RastreoRequest, RastreoResponse
@@ -18,6 +19,7 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 log = logging.getLogger("app")
+PANEL = Path(__file__).parent / "static" / "panel.html"
 
 
 @asynccontextmanager
@@ -82,7 +84,19 @@ async def manejar_general(_: Request, exc: Exception):
 
 @app.get("/", tags=["Sistema"])
 async def raiz():
-    return {"servicio": settings.app_nombre, "version": settings.version, "docs": "/docs"}
+    return {"servicio": settings.app_nombre, "version": settings.version, "docs": "/docs",
+            "panel": "/panel"}
+
+
+@app.get("/panel", include_in_schema=False)
+async def panel():
+    return FileResponse(PANEL, media_type="text/html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/v1/estado", tags=["Diagnóstico"], dependencies=[Depends(verificar_api_key)])
+async def estado(c: ShalomClient = Depends(cliente)):
+    """Configuración efectiva (sin secretos), contadores y últimas 50 consultas."""
+    return c.estado()
 
 
 @app.get("/health", tags=["Sistema"])

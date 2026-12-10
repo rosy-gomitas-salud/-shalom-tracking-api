@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter, deque
 import random
 import re
 import time
@@ -416,9 +417,64 @@ class ShalomClient:
         self._bearer: str | None = None
         self._bearer_expira = 0.0
         self._ultimo_stealth = "sin aplicar"
+        self._inicio = time.time()
+        self._eventos: deque = deque(maxlen=50)
+        self._contadores: Counter = Counter()
 
     # ---------------- API pública
     async def rastrear(self, numero: str, codigo: str) -> dict[str, Any]:
+        t0 = time.perf_counter()
+        try:
+            resultado = await self._rastrear_con_cache(numero, codigo)
+        except ShalomError as e:
+            self._registrar(numero, t0, False, tipo=type(e).__name__,
+                            status=e.status_code, mensaje=e.mensaje)
+            raise
+        except Exception as e:
+            self._registrar(numero, t0, False, tipo=type(e).__name__, status=500, mensaje=str(e)[:200])
+            raise
+        self._registrar(numero, t0, True, metodo=resultado.get("metodo"),
+                        desde_cache=resultado.get("desde_cache"),
+                        mensaje=resultado.get("estado_actual"))
+        return resultado
+
+    def _registrar(self, numero: str, t0: float, ok: bool, **extra: Any) -> None:
+        self._contadores["total"] += 1
+        self._contadores["ok" if ok else "error"] += 1
+        clave = extra.get("metodo") if ok else extra.get("tipo")
+        if ok and extra.get("desde_cache"):
+            clave = "cache"
+        self._contadores[f"{'ok' if ok else 'error'}:{clave}"] += 1
+        self._eventos.appendleft({
+            "hora": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "orden": ("•••" + numero[-3:]) if len(numero) > 3 else numero,
+            "ok": ok,
+            "duracion_ms": int((time.perf_counter() - t0) * 1000),
+            **{k: v for k, v in extra.items() if v is not None},
+        })
+
+    def estado(self) -> dict[str, Any]:
+        return {
+            "version": settings.version,
+            "uptime_s": int(time.time() - self._inicio),
+            "modo_conexion": settings.modo_conexion,
+            "http_en_pausa": self.http_en_pausa(),
+            "http_pausa_restante_s": max(0, int(self._http_pausa_hasta - time.time())),
+            "sesion_pro_configurada": bool(settings.shalom_email and settings.shalom_password),
+            "sesion_pro_activa": bool(self._bearer and time.time() < self._bearer_expira),
+            "api_key_activa": bool(settings.api_key),
+            "cache": {"entradas": len(self._cache), "ttl_s": settings.cache_ttl_segundos},
+            "limites": {"timeout_total_navegador_s": settings.browser_total_timeout_s,
+                        "timeout_paso_navegador_ms": settings.browser_timeout_ms,
+                        "timeout_http_s": settings.http_timeout,
+                        "bloquear_css": settings.bloquear_css},
+            "urls": {"pagina": settings.tracking_page_url, "busqueda": settings.api_buscar_url,
+                     "login": settings.login_url},
+            "contadores": dict(self._contadores),
+            "eventos": list(self._eventos),
+        }
+
+    async def _rastrear_con_cache(self, numero: str, codigo: str) -> dict[str, Any]:
         clave = f"{numero}|{codigo}".upper()
         if clave in self._cache:
             return {**self._cache[clave], "desde_cache": True}
