@@ -415,6 +415,7 @@ class ShalomClient:
         self._http_pausa_hasta = 0.0
         self._bearer: str | None = None
         self._bearer_expira = 0.0
+        self._ultimo_stealth = "sin aplicar"
 
     # ---------------- API pública
     async def rastrear(self, numero: str, codigo: str) -> dict[str, Any]:
@@ -545,7 +546,17 @@ class ShalomClient:
 
     # ---------------- método 2: Playwright
     async def _rastrear_navegador(self, numero: str, codigo: str, intentos: list[str]) -> dict:
-        capturas, crudo, status, texto = await self._via_browser(numero, codigo)
+        try:
+            capturas, crudo, status, texto = await asyncio.wait_for(
+                self._via_browser(numero, codigo), timeout=settings.browser_total_timeout_s
+            )
+        except asyncio.TimeoutError as e:
+            raise ShalomError(
+                f"El navegador superó {settings.browser_total_timeout_s} s sin terminar. "
+                "Render Free solo da 0.1 CPU y Chromium va muy lento.",
+                detalle={"intentos": intentos},
+                status_code=504,
+            ) from e
 
         candidatos: list[Any] = list(capturas)
         if crudo is not None and not (isinstance(crudo, dict) and crudo.get("encrypted")):
@@ -659,7 +670,7 @@ class ShalomClient:
         await context.add_init_script(HOOK_JS)
         await context.route("**/*", self._filtrar_recursos)
         page = await context.new_page()
-        await self._aplicar_stealth(context, page)
+        self._ultimo_stealth = await self._aplicar_stealth(context, page)
         page.set_default_timeout(settings.browser_timeout_ms)
         return context, page
 
@@ -700,7 +711,7 @@ class ShalomClient:
             await page.wait_for_function(
                 "() => !!(window.grecaptcha && (window.grecaptcha.execute || "
                 "(window.grecaptcha.enterprise && window.grecaptcha.enterprise.execute)))",
-                timeout=10000,
+                timeout=6000,
             )
         except Exception:
             pass
@@ -811,7 +822,15 @@ class ShalomClient:
             "navegador": None,
         }
         if navegador:
-            resultado["navegador"] = await self._debug_navegador()
+            try:
+                resultado["navegador"] = await asyncio.wait_for(
+                    self._debug_navegador(), timeout=settings.browser_total_timeout_s
+                )
+            except asyncio.TimeoutError:
+                resultado["navegador"] = {
+                    "error": f"Chromium no terminó en {settings.browser_total_timeout_s} s "
+                    "(Render Free = 0.1 CPU)"
+                }
         return resultado
 
     async def _debug_navegador(self) -> dict:
@@ -826,7 +845,7 @@ class ShalomClient:
                     browser = await p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
                     try:
                         context, page = await self._nuevo_contexto(browser)
-                        stealth = await self._aplicar_stealth(context, page)
+                        stealth = self._ultimo_stealth
                         resp = await page.goto(settings.tracking_page_url,
                                                wait_until="domcontentloaded",
                                                timeout=settings.browser_timeout_ms)

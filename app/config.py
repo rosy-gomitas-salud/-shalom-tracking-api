@@ -61,6 +61,8 @@ class Settings:
 
     # --- Playwright ---
     browser_timeout_ms: int = _int("BROWSER_TIMEOUT_MS", 45000)
+    # Tiempo máximo total de una consulta con navegador (Render Free = 0.1 CPU)
+    browser_total_timeout_s: int = _int("BROWSER_TOTAL_TIMEOUT_S", 90)
     bloquear_css: bool = _bool("BLOQUEAR_CSS", True)
     user_agent: str = _str(
         "BROWSER_USER_AGENT",
