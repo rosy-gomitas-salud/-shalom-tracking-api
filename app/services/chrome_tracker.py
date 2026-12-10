@@ -222,6 +222,10 @@ class ChromeTracker:
         except PlaywrightTimeout as exc:
             raise TrackerError(504, 'CHROME_TIMEOUT', 'Chrome o Shalom tardó demasiado en responder.') from exc
         except PlaywrightError as exc:
+            import logging
+            detail = str(exc).lower()
+            markers = ('no usable sandbox', 'failed to move to new namespace', 'operation not permitted', 'sandbox', 'executable doesn\'t exist', 'permission denied', 'error while loading shared libraries', 'out of memory', 'target closed', 'target page, context or browser has been closed', 'sigkill', 'sigtrap')
+            logging.getLogger('uvicorn.error').warning('CHROME_DIAGNOSTIC %s', ', '.join(m for m in markers if m in detail) or 'unclassified playwright failure')
             raise TrackerError(502, 'CHROME_ERROR', 'No fue posible ejecutar o comunicar Chrome. Revisa los logs de infraestructura y la configuración del sandbox.') from exc
 
     async def navigate(self, page):
