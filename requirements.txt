@@ -1,6 +1,7 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
-pydantic==2.9.2
-pydantic-settings==2.5.2
-cachetools==5.5.0
-httpx==0.28.1
+fastapi==0.115.12
+uvicorn==0.34.3
+pydantic==2.11.7
+pydantic-settings==2.10.1
+playwright==1.57.0
+cachetools==5.5.2
+tzdata==2025.2
