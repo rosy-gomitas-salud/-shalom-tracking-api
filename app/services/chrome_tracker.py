@@ -1,4 +1,6 @@
 import asyncio
+import os
+import tempfile
 import hashlib
 import json
 import re
@@ -197,10 +199,14 @@ class ChromeTracker:
     async def browser_page(self):
         browser = None
         context = None
+        runtime = tempfile.TemporaryDirectory(prefix='chrome-runtime-')
+        for folder in ('config', 'cache', 'data', 'run'):
+            os.mkdir(os.path.join(runtime.name, folder), mode=0o700)
+        browser_env = {**os.environ, 'HOME': '/home/appuser', 'XDG_CONFIG_HOME': os.path.join(runtime.name, 'config'), 'XDG_CACHE_HOME': os.path.join(runtime.name, 'cache'), 'XDG_DATA_HOME': os.path.join(runtime.name, 'data'), 'XDG_RUNTIME_DIR': os.path.join(runtime.name, 'run')}
         try:
             async with async_playwright() as p:
                 try:
-                    browser = await p.chromium.launch(channel='chrome', headless=True, args=['--headless=new', '--disable-dev-shm-usage', '--disable-gpu', '--disable-extensions'], chromium_sandbox=settings.chrome_sandbox, timeout=settings.navigation_timeout_ms)
+                    browser = await p.chromium.launch(channel='chrome', headless=True, args=['--headless=new', '--disable-dev-shm-usage', '--disable-gpu', '--disable-extensions'], chromium_sandbox=settings.chrome_sandbox, env=browser_env, timeout=settings.navigation_timeout_ms)
                     context = await browser.new_context(locale='es-PE', timezone_id='America/Lima', viewport={'width': 1024, 'height': 768}, accept_downloads=False, service_workers='block')
                     if settings.block_heavy_resources:
                         async def route_handler(route):
@@ -226,7 +232,13 @@ class ChromeTracker:
             detail = str(exc).lower()
             markers = ('no usable sandbox', 'failed to move to new namespace', 'operation not permitted', 'sandbox', 'executable doesn\'t exist', 'permission denied', 'error while loading shared libraries', 'out of memory', 'target closed', 'target page, context or browser has been closed', 'sigkill', 'sigtrap')
             logging.getLogger('uvicorn.error').warning('CHROME_DIAGNOSTIC %s', ', '.join(m for m in markers if m in detail) or 'unclassified playwright failure')
+            if browser is None:
+                for line in str(exc).splitlines():
+                    if '[err]' in line or 'FATAL:' in line or 'ERROR:' in line:
+                        logging.getLogger('uvicorn.error').warning('CHROME_STARTUP_STDERR %s', line[:500])
             raise TrackerError(502, 'CHROME_ERROR', 'No fue posible ejecutar o comunicar Chrome. Revisa los logs de infraestructura y la configuración del sandbox.') from exc
+        finally:
+            runtime.cleanup()
 
     async def navigate(self, page):
         if not allowed_url(settings.shalom_url):
