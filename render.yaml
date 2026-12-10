@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: shalom-tracking-api-free
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: MODO_CONEXION        # auto | http | navegador
+        value: auto
+      - key: CACHE_TTL_SEGUNDOS
+        value: "600"
+      - key: BLOQUEAR_CSS
+        value: "true"
+      - key: BROWSER_TIMEOUT_MS
+        value: "45000"
+      - key: INCLUIR_DATOS_CRUDOS
+        value: "false"
+      - key: CORS_ORIGINS
+        value: "*"
+      - key: SHALOM_EMAIL         # opcional: tu cuenta de Shalom Pro
+        sync: false
+      - key: SHALOM_PASSWORD
+        sync: false
+      - key: API_KEY              # opcional: clave propia para proteger tu API
+        sync: false
