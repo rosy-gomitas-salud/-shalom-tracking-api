@@ -64,6 +64,7 @@ class MainActivity : Activity() {
     private var ultimo = "—"
     private var cargaPendiente: CompletableDeferred<String>? = null
     private var hookNativo = false
+    private var ultimoLogin = 0L
 
     // ------------------------------------------------------------------ ciclo de vida
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -297,6 +298,14 @@ class MainActivity : Activity() {
 
     /** Ejecuta una búsqueda en la web real de Shalom y devuelve los datos crudos capturados. */
     private suspend fun buscar(numero: String, codigo: String): JSONObject {
+        // Sesión de Shalom Pro: sin ella Shalom oculta agencias y detalles. Se renueva cada 25 min.
+        if (email().isNotBlank() && password().isNotBlank() &&
+            System.currentTimeMillis() - ultimoLogin > 25 * 60 * 1000L) {
+            cargar(urlLogin())
+            delay(2500)
+            if (pideLogin()) iniciarSesion()
+            ultimoLogin = System.currentTimeMillis()
+        }
         cargar(urlRastreo())
         delay(2500) // reCAPTCHA v3 necesita cargar antes de buscar
         if (pideLogin()) {

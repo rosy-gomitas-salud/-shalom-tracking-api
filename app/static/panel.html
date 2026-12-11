@@ -482,9 +482,16 @@ async function rastrear(){
       <div class="state">${esc(d.estado_actual||"Estado no disponible")}</div>
       <div class="route"><span>${esc(d.agencia_origen||"Origen ?")}</span>→<span>${esc(d.agencia_destino||"Destino ?")}</span></div>
       <div class="sub">Actualizado: ${esc(d.fecha_actualizacion||"—")}</div>
+      ${d.detalles? `<div class="rows" style="margin-top:10px">${[
+        ["Contenido", d.detalles.contenido], ["Monto", d.detalles.monto!=null? "S/ "+d.detalles.monto : null],
+        ["Forma de pago", d.detalles.tipo_pago], ["Estado de pago", d.detalles.estado_pago],
+        ["Emitido", d.detalles.fecha_emision], ["Envío aéreo", d.detalles.aereo==null? null : (d.detalles.aereo?"Sí":"No")],
+        ["Llegada estimada", d.detalles.tiempo_llegada], ["Cambio de destino", d.detalles.tiene_cambio_destino? "Sí" : null],
+        ["Devolución", d.detalles.tiene_devolucion_mercaderia? "Sí" : null],
+      ].filter(([k,v])=>v!==null && v!==undefined && v!=="").map(([k,v])=>`<div class="row"><span class="k">${k}</span><span class="v">${esc(v)}</span></div>`).join("")}</div>` : ""}
       <h2 style="margin-top:14px">Movimientos (${movs.length})</h2>
       ${movs.length? `<ul class="timeline">${movs.map((m,i)=>`<li class="${i===movs.length-1?"last":""}"><div class="d">${esc(m.fecha||"")}</div><div class="t">${esc(m.descripcion||"")}</div>${m.lugar?`<div class="p">${esc(m.lugar)}</div>`:""}</li>`).join("")}</ul>` : '<div class="empty">Shalom no devolvió movimientos.</div>'}
-      ${(!d.agencia_origen||!d.agencia_destino||!movs.length)? renderHallazgos([{nivel:"aviso",titulo:"Datos incompletos",detalle:"Algunos campos no se reconocieron en la respuesta de Shalom.",mejora:"Activa INCLUIR_DATOS_CRUDOS=true, repite la consulta y envíame el JSON para ajustar el normalizador."}]):""}
+      ${(!d.agencia_origen||!d.agencia_destino||!movs.length)? renderHallazgos([{nivel:"aviso",titulo:"Faltan agencias o movimientos",detalle:"Shalom solo muestra las agencias con sesión de Shalom Pro iniciada.",mejora:"Revisa correo y contraseña en Ajustes de la app Shalom Worker; si siguen vacías, copia los datos crudos del teléfono."}]):""}
       <details><summary>Ver JSON</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details>
       ${d.metodo==="worker"? `<div class="btns" style="margin-top:12px"><button class="btn" id="btnCrudo">Copiar datos crudos del teléfono</button></div>`:""}</div>`;
     const bc=$("#btnCrudo"); if (bc) bc.onclick=copiarCrudo;

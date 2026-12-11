@@ -347,6 +347,82 @@ def normalizar(payload: Any) -> dict[str, Any]:
     return datos
 
 
+ETAPAS_SHALOM = (
+    ("registrado", "Registrado"),
+    ("origen", "En agencia de origen"),
+    ("transito", "En tránsito"),
+    ("destino", "En agencia de destino"),
+    ("reparto", "En reparto"),
+    ("entregado", "Entregado"),
+)
+CLAVES_ETAPA_LUGAR = ("agencia", "nombre", "lugar", "ubicacion", "sucursal", "terminal",
+                      "local", "ciudad", "direccion", "agencia_nombre")
+CAMPOS_GUIA = ("contenido", "monto", "montoAdicional", "tipo_pago", "estado_pago",
+               "fecha_emision", "fecha_traslado", "tiempo_llegada", "aereo", "reparto",
+               "entregado", "traslado_punto_pro")
+
+
+def _data(obj: Any) -> dict | None:
+    if isinstance(obj, dict) and isinstance(obj.get("data"), dict):
+        return obj["data"]
+    return None
+
+
+def normalizar_shalom(candidatos: list[Any]) -> dict[str, Any] | None:
+    """Formato real de shalom.com.pe/rastrea: bloque 'guía' + bloque de etapas."""
+    guia = etapas = None
+    msg_etapas = None
+    for c in candidatos:
+        d = _data(c)
+        if not d:
+            continue
+        if "numero_orden" in d and guia is None:
+            guia = d
+        if any(k in d for k in ("transito", "registrado", "entregado")) and "origen" in d:
+            etapas, msg_etapas = d, c.get("message")
+    if etapas is None:
+        return None
+
+    movs = []
+    for clave, nombre in ETAPAS_SHALOM:
+        e = etapas.get(clave)
+        if isinstance(e, dict) and e.get("fecha"):
+            movs.append({
+                "fecha": str(e["fecha"]),
+                "descripcion": nombre,
+                "lugar": _campo(e, CLAVES_ETAPA_LUGAR),
+            })
+    movs = ordenar_movimientos(movs)
+
+    entregado = isinstance(etapas.get("entregado"), dict) and etapas["entregado"].get("fecha")
+    estado = "Entregado" if entregado else (msg_etapas or (movs[-1]["descripcion"] if movs else None))
+
+    def agencia(clave: str) -> str | None:
+        e = etapas.get(clave)
+        lugar = _campo(e, CLAVES_ETAPA_LUGAR) if isinstance(e, dict) else None
+        if lugar:
+            return lugar
+        fuentes = [guia] if guia else []
+        return _buscar_valor(fuentes, CLAVES_ORIGEN if clave == "origen" else CLAVES_DESTINO)
+
+    detalles = {k: guia.get(k) for k in CAMPOS_GUIA if guia and k in guia} if guia else {}
+    for k in ("demora", "solicitante_tipo", "tiene_cambio_destino", "tiene_devolucion_mercaderia", "mudanza"):
+        if k in etapas and etapas[k] not in (None, ""):
+            detalles[k] = etapas[k]
+    transito = etapas.get("transito")
+    if isinstance(transito, dict) and transito.get("carguero"):
+        detalles["carguero"] = transito.get("carguero")
+
+    return {
+        "estado_actual": estado,
+        "agencia_origen": agencia("origen"),
+        "agencia_destino": agencia("destino"),
+        "fecha_actualizacion": movs[-1]["fecha"] if movs else None,
+        "movimientos": movs,
+        "detalles": detalles or None,
+    }
+
+
 def puntaje(datos: dict[str, Any]) -> int:
     base = sum(1 for k in ("estado_actual", "agencia_origen", "agencia_destino") if datos.get(k))
     return base + 2 * len(datos.get("movimientos") or [])
@@ -662,6 +738,10 @@ class ShalomClient:
             revisar_errores(crudo, status)
         for c in candidatos:
             revisar_errores(c, status)
+
+        especifico = normalizar_shalom(candidatos)
+        if especifico and especifico["movimientos"]:
+            return self._armar(numero, codigo, especifico, metodo, candidatos)
 
         mejor, mejor_payload, mejor_puntaje = None, None, 0
         for c in candidatos:

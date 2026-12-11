@@ -40,6 +40,9 @@ class RastreoResponse(BaseModel):
     agencia_destino: str | None = None
     fecha_actualizacion: str | None = None
     movimientos: list[Movimiento] = Field(default_factory=list)
+    detalles: dict[str, Any] | None = Field(
+        None, description="Contenido, monto, forma de pago y otros datos de la guía"
+    )
     metodo: Literal["curl_cffi", "playwright", "worker"]
     desde_cache: bool = False
     consultado_en: datetime
