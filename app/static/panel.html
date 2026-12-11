@@ -464,9 +464,18 @@ async function rastrear(){
       <h2 style="margin-top:14px">Movimientos (${movs.length})</h2>
       ${movs.length? `<ul class="timeline">${movs.map((m,i)=>`<li class="${i===movs.length-1?"last":""}"><div class="d">${esc(m.fecha||"")}</div><div class="t">${esc(m.descripcion||"")}</div>${m.lugar?`<div class="p">${esc(m.lugar)}</div>`:""}</li>`).join("")}</ul>` : '<div class="empty">Shalom no devolvió movimientos.</div>'}
       ${(!d.agencia_origen||!d.agencia_destino||!movs.length)? renderHallazgos([{nivel:"aviso",titulo:"Datos incompletos",detalle:"Algunos campos no se reconocieron en la respuesta de Shalom.",mejora:"Activa INCLUIR_DATOS_CRUDOS=true, repite la consulta y envíame el JSON para ajustar el normalizador."}]):""}
-      <details><summary>Ver JSON</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details></div>`;
+      <details><summary>Ver JSON</summary><pre>${esc(JSON.stringify(d,null,2))}</pre></details>
+      ${d.metodo==="worker"? `<div class="btns" style="margin-top:12px"><button class="btn" id="btnCrudo">Copiar datos crudos del teléfono</button></div>`:""}</div>`;
+    const bc=$("#btnCrudo"); if (bc) bc.onclick=copiarCrudo;
   }
   cargarEstado();
+}
+
+async function copiarCrudo(){
+  const r = await api("/api/v1/worker/ultimo-crudo");
+  if (!r.ok){ toast("Aún no hay datos del teléfono"); return; }
+  S.informe = "DATOS CRUDOS DEL TELÉFONO\n" + JSON.stringify(r.data, null, 1);
+  await copiarInforme();
 }
 
 /* ---------- historial ---------- */

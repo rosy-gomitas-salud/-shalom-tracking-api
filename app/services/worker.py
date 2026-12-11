@@ -25,6 +25,7 @@ class WorkerHub:
         self.fallidas = 0
         self.ultimo_error: str | None = None
         self.ultimo_error_hora: float | None = None
+        self.ultimo_crudo: dict[str, Any] | None = None
 
     def online(self) -> bool:
         return time.time() - self.ultimo_contacto < settings.worker_online_s
@@ -75,6 +76,19 @@ class WorkerHub:
             self.fallidas += 1
             self.ultimo_error = str(datos.get("error") or "error desconocido")[:300]
             self.ultimo_error_hora = time.time()
+        d = datos.get("datos") or {}
+        self.ultimo_crudo = {
+            "recibido": int(time.time()),
+            "ok": datos.get("ok"),
+            "error": datos.get("error"),
+            "url": d.get("url"),
+            "status_busqueda": d.get("status"),
+            "busqueda_vista": d.get("busqueda_vista"),
+            "hook_nativo": d.get("hook_nativo"),
+            "crudo_red": d.get("crudo"),
+            "capturas": (d.get("capturas") or [])[:15],
+            "texto_pagina": (d.get("texto") or "")[:6000],
+        }
         futuro = self.pendientes.get(tarea_id)
         if futuro is not None and not futuro.done():
             futuro.set_result(datos)

@@ -169,3 +169,11 @@ async def worker_resultado(r: ResultadoWorker, c: ShalomClient = Depends(cliente
     """El teléfono entrega los datos crudos capturados en el navegador."""
     aceptado = c.worker.resultado(r.id, r.model_dump())
     return {"ok": True, "aceptado": aceptado}
+
+
+@app.get("/api/v1/worker/ultimo-crudo", tags=["Worker"], dependencies=[Depends(verificar_api_key)])
+async def worker_ultimo_crudo(c: ShalomClient = Depends(cliente)):
+    """Datos sin procesar de la última búsqueda del teléfono (para ajustar el normalizador)."""
+    if not c.worker.ultimo_crudo:
+        raise HTTPException(status_code=404, detail="Aún no hay datos del teléfono desde el último reinicio")
+    return c.worker.ultimo_crudo
