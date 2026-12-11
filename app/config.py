@@ -58,6 +58,11 @@ class Settings:
     # se usa si NAVEGADOR_SERVIDOR=true.
     navegador_servidor: bool = _bool("NAVEGADOR_SERVIDOR", False)
 
+    # --- Rastreo masivo ---
+    lote_max_items: int = _int("LOTE_MAX_ITEMS", 200)
+    lote_pausa_s: float = float(_str("LOTE_PAUSA_S", "2"))
+    lote_max_guardados: int = _int("LOTE_MAX_GUARDADOS", 10)
+
     # --- Estrategia de conexión: auto | http | worker | navegador ---
     modo_conexion: str = _str("MODO_CONEXION", "auto").lower()
     # Si el método HTTP falla por reto/captcha, se salta durante N segundos

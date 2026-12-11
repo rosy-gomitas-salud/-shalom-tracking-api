@@ -87,3 +87,7 @@ class ResultadoWorker(BaseModel):
     ok: bool
     datos: dict[str, Any] | None = None
     error: str | None = Field(None, max_length=2000)
+
+
+class LoteRequest(BaseModel):
+    items: list[RastreoRequest] = Field(..., min_length=1, description="Órdenes a rastrear")

@@ -17,8 +17,10 @@ from app.schemas import (
     ErrorResponse,
     RastreoRequest,
     RastreoResponse,
+    LoteRequest,
     ResultadoWorker,
 )
+from app.services.lotes import GestorLotes, Lote
 from app.services.shalom_client import ShalomClient, ShalomError
 
 logging.basicConfig(
@@ -32,6 +34,7 @@ PANEL = Path(__file__).parent / "static" / "panel.html"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.cliente = ShalomClient()
+    app.state.lotes = GestorLotes(app.state.cliente)
     log.info("API iniciada (modo=%s)", settings.modo_conexion)
     yield
     await app.state.cliente.cerrar()
@@ -177,3 +180,58 @@ async def worker_ultimo_crudo(c: ShalomClient = Depends(cliente)):
     if not c.worker.ultimo_crudo:
         raise HTTPException(status_code=404, detail="Aún no hay datos del teléfono desde el último reinicio")
     return c.worker.ultimo_crudo
+
+
+# ---------------------------------------------------------------- rastreo masivo
+def gestor(request: Request) -> GestorLotes:
+    return request.app.state.lotes
+
+
+def lote_o_404(lote_id: str, g: GestorLotes = Depends(gestor)) -> Lote:
+    lote = g.obtener(lote_id)
+    if lote is None:
+        raise HTTPException(status_code=404, detail="Lote no encontrado (¿se reinició el servidor?)")
+    return lote
+
+
+@app.post("/api/v1/lotes", tags=["Rastreo masivo"], dependencies=[Depends(verificar_api_key)])
+async def crear_lote(datos: LoteRequest, g: GestorLotes = Depends(gestor)):
+    """Crea un lote y lo procesa en segundo plano, una orden a la vez."""
+    if len(datos.items) > settings.lote_max_items:
+        raise HTTPException(status_code=422, detail=f"Máximo {settings.lote_max_items} órdenes por lote")
+    lote = g.crear([i.model_dump() for i in datos.items])
+    return g.resumen(lote)
+
+
+@app.get("/api/v1/lotes", tags=["Rastreo masivo"], dependencies=[Depends(verificar_api_key)])
+async def listar_lotes(g: GestorLotes = Depends(gestor)):
+    return g.listar()
+
+
+@app.get("/api/v1/lotes/{lote_id}", tags=["Rastreo masivo"], dependencies=[Depends(verificar_api_key)])
+async def ver_lote(lote: Lote = Depends(lote_o_404), g: GestorLotes = Depends(gestor)):
+    return g.resumen(lote)
+
+
+@app.post("/api/v1/lotes/{lote_id}/{accion}", tags=["Rastreo masivo"],
+          dependencies=[Depends(verificar_api_key)])
+async def accion_lote(accion: str, lote: Lote = Depends(lote_o_404), g: GestorLotes = Depends(gestor)):
+    """accion: pausar | reanudar | cancelar"""
+    if accion == "pausar":
+        g.pausar(lote)
+    elif accion == "reanudar":
+        g.reanudar(lote)
+    elif accion == "cancelar":
+        g.cancelar(lote)
+    else:
+        raise HTTPException(status_code=404, detail="Acción no válida")
+    return g.resumen(lote)
+
+
+@app.get("/api/v1/lotes/{lote_id}/csv", tags=["Rastreo masivo"], dependencies=[Depends(verificar_api_key)])
+async def csv_lote(lote: Lote = Depends(lote_o_404), g: GestorLotes = Depends(gestor)):
+    return Response(
+        content=g.csv(lote).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="rastreo-masivo-{lote.id}.csv"'},
+    )

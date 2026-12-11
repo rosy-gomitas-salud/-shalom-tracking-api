@@ -155,20 +155,33 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 <section id="masivo">
   <div class="card">
     <h2>Rastreo masivo</h2>
-    <p class="sub">Hasta 100 envíos propios o autorizados. Pega dos columnas (orden y código) desde Excel o usa una línea por envío. Se consulta uno por uno; ante una restricción o fallo de conexión se pausa el lote.</p>
-    <label for="masivoDatos">Número de orden y código</label>
-    <textarea id="masivoDatos" rows="7" autocomplete="off" placeholder="Número de orden, código" style="width:100%;box-sizing:border-box;resize:vertical"></textarea>
-    <label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input id="masivoPermiso" type="checkbox" style="width:auto;flex:none"> Confirmo que tengo autorización para consultar estos envíos.</label>
+    <p class="sub">Hasta 200 envíos propios o autorizados. Pega dos columnas desde Excel (orden y código) o una línea por envío. El lote corre en el servidor: puedes cerrar el panel y volver después.</p>
+    <label for="masivoDatos">N° de orden y código</label>
+    <textarea id="masivoDatos" rows="7" autocomplete="off" placeholder="107167556	WHKH&#10;107167557, ABCD" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
+    <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-weight:500;color:var(--text)"><input id="masivoPermiso" type="checkbox" style="width:auto;flex:none"> Confirmo que tengo autorización para consultar estos envíos.</label>
     <div class="btns">
-      <button class="btn" id="masivoPreparar">Preparar lista</button>
-      <button class="btn primary" id="masivoIniciar" disabled>Iniciar / continuar</button>
-      <button class="btn" id="masivoPausa" disabled>Pausar</button>
-      <button class="btn" id="masivoCsv" disabled>Exportar CSV</button>
+      <button class="btn" id="masivoPreparar">Revisar lista</button>
+      <button class="btn primary" id="masivoIniciar" disabled>Iniciar lote</button>
     </div>
-    <p class="sub" id="masivoAviso" role="status">Prepara la lista para empezar. Mantén el panel abierto.</p>
-    <progress id="masivoProgreso" value="0" max="1" style="width:100%"></progress>
+    <p class="sub" id="masivoAviso" role="status" style="margin:10px 0 0">Pega la lista y toca «Revisar lista».</p>
   </div>
-  <div class="card"><h2>Resultados del lote</h2><div id="masivoTabla" class="tablewrap"></div></div>
+  <div class="card" id="masivoPanel" style="display:none">
+    <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap">
+      <div><h2 id="masivoTitulo">Lote</h2><p class="sub" id="masivoSub" style="margin:0"></p></div>
+      <span id="masivoEstado"></span>
+    </div>
+    <div class="bar" style="margin:12px 0"><i id="masivoBarra"></i></div>
+    <div class="kpis" id="masivoKpis" style="margin-bottom:10px"></div>
+    <div id="masivoMotivo"></div>
+    <div class="btns" style="margin:10px 0">
+      <button class="btn" id="masivoPausa">Pausar</button>
+      <button class="btn primary" id="masivoReanudar">Reanudar</button>
+      <button class="btn" id="masivoCancelar">Cancelar</button>
+      <button class="btn" id="masivoCsv">Exportar CSV (Excel)</button>
+      <button class="btn" id="masivoNuevo">Nuevo lote</button>
+    </div>
+    <div id="masivoTabla" class="tablewrap"></div>
+  </div>
 </section>
 
 <!-- HISTORIAL -->
@@ -247,8 +260,10 @@ async function api(path, opts = {}){
   } catch(e){ error = e.name === "AbortError" ? `Sin respuesta en ${limite/1000} s` : `Red: ${e.message}`; }
   finally { clearTimeout(timer); }
   const ms = Math.round(performance.now() - t0);
-  S.sesion.unshift({hora:new Date().toISOString(), metodo:opts.method||"GET", ruta:path, status, ms, error});
-  renderSesion();
+  if (!opts.silencioso){
+    S.sesion.unshift({hora:new Date().toISOString(), metodo:opts.method||"GET", ruta:path, status, ms, error});
+    renderSesion();
+  }
   return {status, data, error, ms, ok: !error && status>=200 && status<300};
 }
 
@@ -506,84 +521,114 @@ async function copiarCrudo(){
   await copiarInforme();
 }
 
-/* ---------- rastreo masivo ---------- */
-const M = { filas: [], activo: false, pausa: false };
-function masivoRender(){
-  const total=M.filas.length, terminados=M.filas.filter(x=>["Listo","Error"].includes(x.estado)).length;
-  const buenos=M.filas.filter(x=>x.estado==="Listo").length;
-  $("#masivoProgreso").max=total||1; $("#masivoProgreso").value=terminados;
-  $("#masivoIniciar").disabled=M.activo||!M.filas.some(x=>x.estado==="Pendiente")||!$("#masivoPermiso").checked;
-  $("#masivoPreparar").disabled=M.activo;
-  $("#masivoDatos").disabled=M.activo;
-  $("#masivoPermiso").disabled=M.activo;
-  $("#masivoPausa").disabled=!M.activo||M.pausa;
-  $("#masivoCsv").disabled=!total;
-  $("#masivoTabla").innerHTML=total? '<p class="sub">'+terminados+' / '+total+' procesados · '+buenos+' correctos · '+(terminados-buenos)+' errores</p><table><thead><tr><th>Orden</th><th>Proceso</th><th>Estado Shalom</th><th>Origen</th><th>Destino</th><th>Actualización</th><th>Observación</th></tr></thead><tbody>'+M.filas.map(x=>'<tr><td>'+esc(x.numero_orden)+'</td><td>'+pill(x.estado==="Listo"?"ok":x.estado==="Error"?"bad":"",x.estado)+'</td><td>'+esc(x.resultado?.estado_actual||"—")+'</td><td>'+esc(x.resultado?.agencia_origen||"—")+'</td><td>'+esc(x.resultado?.agencia_destino||"—")+'</td><td>'+esc(x.resultado?.fecha_actualizacion||"—")+'</td><td>'+esc(x.error||"")+'</td></tr>').join("")+'</tbody></table>':'<div class="empty">Aún no hay órdenes cargadas.</div>';
-}
-function masivoPreparar(){
-  if(M.activo)return;
+/* ---------- rastreo masivo (corre en el servidor) ---------- */
+const M = { filas: [], lote: null, timer: null };
+const MAX_LOTE = 200;
+function masivoAviso(t){ $("#masivoAviso").textContent = t; }
+function masivoParsear(){
   const lineas=$("#masivoDatos").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const filas=[], vistos=new Set(), invalidas=[];
-  for(const [i,l] of lineas.entries()){
-    const p=l.split(/[\t,; ]+/);
-    if(i===0 && /^(n[uú]mero(?:_orden)?|orden)$/i.test(p[0]) && /^c[oó]digo$/i.test(p[1]||""))continue;
-    if(p.length!==2||!p.every(x=>/^[A-Za-z0-9-]{1,30}$/.test(x)&&/[A-Za-z0-9]/.test(x))){invalidas.push(i+1);continue;}
-    const k=p.join("|").toUpperCase();
-    if(vistos.has(k))continue;
-    vistos.add(k);filas.push({numero_orden:p[0],codigo:p[1],estado:"Pendiente"});
-  }
-  if(invalidas.length||!filas.length||filas.length>100){
-    $("#masivoAviso").textContent=invalidas.length?"Revisa las líneas: "+invalidas.join(", "):"Ingresa entre 1 y 100 órdenes únicas.";
-    return;
-  }
-  M.filas=filas;M.pausa=false;
-  $("#masivoAviso").textContent=filas.length+" órdenes únicas preparadas. No se ha enviado ninguna consulta.";
-  masivoRender();
+  lineas.forEach((l,i)=>{
+    const p=l.split(/[\t,; ]+/).filter(Boolean);
+    if(i===0 && /^(n[uú]mero|n°|nro|orden)/i.test(p[0]||"") && /^c[oó]d/i.test(p[1]||"")) return;
+    if(p.length<2 || !p.slice(0,2).every(x=>/^[A-Za-z0-9-]{1,30}$/.test(x))){ invalidas.push(i+1); return; }
+    const k=(p[0]+"|"+p[1]).toUpperCase();
+    if(vistos.has(k)) return;
+    vistos.add(k); filas.push({numero_orden:p[0], codigo:p[1]});
+  });
+  return {filas, invalidas, total: lineas.length};
+}
+function masivoPreparar(){
+  const {filas, invalidas} = masivoParsear();
+  M.filas = [];
+  if(!filas.length){ masivoAviso(invalidas.length? `No hay líneas válidas. Revisa: ${invalidas.join(", ")}` : "Pega al menos una orden con su código."); masivoBotones(); return; }
+  if(filas.length>MAX_LOTE){ masivoAviso(`Son ${filas.length} órdenes; el máximo por lote es ${MAX_LOTE}.`); masivoBotones(); return; }
+  M.filas = filas;
+  masivoAviso(`${filas.length} órdenes únicas listas${invalidas.length? ` · se omitirán las líneas ${invalidas.join(", ")}`:""}. Aún no se envió ninguna consulta.`);
+  masivoBotones();
+}
+function masivoBotones(){
+  const activo = M.lote && ["en_cola","procesando","pausado"].includes(M.lote.estado);
+  $("#masivoIniciar").disabled = !M.filas.length || !$("#masivoPermiso").checked || activo;
+  $("#masivoPreparar").disabled = activo;
 }
 async function masivoIniciar(){
-  if(M.activo||!$("#masivoPermiso").checked||!M.filas.some(x=>x.estado==="Pendiente"))return;
-  M.activo=true;M.pausa=false;masivoRender();
-  try {
-    const estado=await api("/api/v1/estado",{timeout:30000});
-    if(!estado.ok||estado.data?.modo_conexion!=="worker"||!estado.data?.worker?.conectado){
-      $("#masivoAviso").textContent="Lote pausado: requiere teléfono conectado y modo worker, sin métodos alternativos. Revisa Resumen.";return;
-    }
-    if(!estado.data?.api_key_activa){
-      $("#masivoAviso").textContent="Por seguridad, configura API_KEY en Render antes de usar el rastreo masivo.";return;
-    }
-    for(const x of M.filas){
-      if(M.pausa)break;
-      if(x.estado!=="Pendiente")continue;
-      x.estado="Consultando";masivoRender();
-      $("#masivoAviso").textContent="Consultando orden "+x.numero_orden+"…";
-      const r=await api("/api/v1/rastreo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({numero_orden:x.numero_orden,codigo:x.codigo}),timeout:180000});
-      if(r.ok&&r.data?.ok&&r.data?.estado_actual){
-        x.estado="Listo";x.resultado=r.data;x.error="";
-      }else{
-        x.error=String(r.data?.error||r.error||"Sin estado verificable");
-        if(r.status===404||r.status===422){x.estado="Error";}
-        else{x.estado="Pendiente";M.pausa=true;$("#masivoAviso").textContent="Lote pausado: "+x.error+" (HTTP "+(r.status||"—")+"). Revisa la consulta antes de continuar.";}
-      }
-      masivoRender();
-      if(!M.pausa)await new Promise(resolve=>setTimeout(resolve,3000));
-    }
-    if(!M.pausa)$("#masivoAviso").textContent="Lote finalizado. Puedes exportar los resultados.";
-  }catch(e){
-    for(const x of M.filas)if(x.estado==="Consultando"){x.estado="Pendiente";x.error="Consulta interrumpida";}
-    $("#masivoAviso").textContent="Lote pausado por un error inesperado.";
-  }finally{M.activo=false;masivoRender();cargarEstado();}
+  if(!$("#masivoPermiso").checked){ toast("Confirma la autorización"); return; }
+  if(!M.filas.length) return;
+  $("#masivoIniciar").disabled = true;
+  const r = await api("/api/v1/lotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items:M.filas}),timeout:30000});
+  if(!r.ok){ masivoAviso("No se pudo crear el lote: "+(r.data?.error||r.error||("HTTP "+r.status))); masivoBotones(); return; }
+  M.lote = r.data; M.filas = []; store.set("loteId", r.data.id);
+  masivoAviso("Lote creado. Puedes cerrar el panel: seguirá avanzando en el servidor.");
+  masivoRender(); masivoSeguir();
 }
-function masivoCsv(){
-  const campo=v=>{let s=String(v??"");if(/^[\s]*[=+\-@]/.test(s)||/^[\t\r\n]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};
-  const filas=[["Orden","Proceso","Estado Shalom","Origen","Destino","Actualización","Observación"],...M.filas.map(x=>[x.numero_orden,x.estado,x.resultado?.estado_actual,x.resultado?.agencia_origen,x.resultado?.agencia_destino,x.resultado?.fecha_actualizacion,x.error])];
-  const url=URL.createObjectURL(new Blob(["\uFEFF"+filas.map(r=>r.map(campo).join(";")).join("\r\n")],{type:"text/csv;charset=utf-8;"}));
-  const a=document.createElement("a");a.href=url;a.download="rastreo-masivo.csv";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+function masivoSeguir(){
+  clearTimeout(M.timer);
+  const tick = async () => {
+    if(!M.lote) return;
+    const r = await api(`/api/v1/lotes/${M.lote.id}`, {timeout:20000, silencioso:true});
+    if(r.ok){ M.lote = r.data; masivoRender(); }
+    else if(r.status===404){ masivoAviso("El lote ya no está en el servidor (Render se reinició). Vuelve a cargarlo."); M.lote=null; store.set("loteId",""); masivoRender(); return; }
+    if(M.lote && ["en_cola","procesando","pausado"].includes(M.lote.estado))
+      M.timer = setTimeout(tick, M.lote.estado==="pausado"? 8000 : 3000);
+  };
+  tick();
 }
-$("#masivoPreparar").onclick=masivoPreparar;
-$("#masivoIniciar").onclick=masivoIniciar;
-$("#masivoPausa").onclick=()=>{M.pausa=true;$("#masivoAviso").textContent="Pausando después de la consulta actual…";masivoRender();};
-$("#masivoCsv").onclick=masivoCsv;
-$("#masivoPermiso").onchange=masivoRender;
+async function masivoAccion(accion){
+  if(!M.lote) return;
+  if(accion==="cancelar" && !confirm("¿Cancelar el lote? Las órdenes pendientes no se consultarán.")) return;
+  const r = await api(`/api/v1/lotes/${M.lote.id}/${accion}`, {method:"POST"});
+  if(r.ok){ M.lote = r.data; masivoRender(); masivoSeguir(); } else toast("No se pudo: "+(r.data?.error||r.status));
+}
+async function masivoCsv(){
+  if(!M.lote) return;
+  const headers = {}; const key = store.get("apiKey"); if(key) headers["X-API-Key"] = key;
+  try{
+    const r = await fetch(`/api/v1/lotes/${M.lote.id}/csv`, {headers});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a"); a.href = url; a.download = `rastreo-masivo-${M.lote.id}.csv`; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url), 2000);
+  }catch(e){ toast("No se pudo exportar: "+e.message); }
+}
+function masivoRender(){
+  masivoBotones();
+  const L = M.lote, panel = $("#masivoPanel");
+  if(!L || !L.items){ panel.style.display="none"; return; }
+  panel.style.display="block";
+  const hechos = L.listos + L.errores;
+  const etiquetas = {en_cola:["info","En cola"],procesando:["info","Procesando"],pausado:["warn","Pausado"],terminado:["ok","Terminado"],cancelado:["bad","Cancelado"]};
+  const [cls, txt] = etiquetas[L.estado] || ["",L.estado];
+  $("#masivoEstado").innerHTML = pill(cls, txt);
+  $("#masivoTitulo").textContent = `Lote ${L.id}`;
+  const eta = L.segundos_restantes_estimados;
+  $("#masivoSub").textContent = `Creado ${hora(L.creado)} · ${hechos}/${L.total} procesadas` + (eta? ` · faltan ~${eta<90? eta+" s" : Math.ceil(eta/60)+" min"}` : "");
+  $("#masivoBarra").style.width = (L.total? hechos/L.total*100 : 0) + "%";
+  $("#masivoKpis").innerHTML = [["Total",L.total],["Correctas",L.listos],["Errores",L.errores],["Pendientes",L.pendientes]]
+    .map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+  $("#masivoMotivo").innerHTML = L.estado==="pausado" && L.motivo_pausa
+    ? renderHallazgos([{nivel:"aviso", titulo:"Lote en pausa", detalle:L.motivo_pausa, mejora:/tel[eé]fono/i.test(L.motivo_pausa)? "Abre la app Shalom Worker en el teléfono y toca Reanudar." : "Corrige la causa y toca Reanudar; la orden se volverá a intentar."}]) : "";
+  const activo = ["en_cola","procesando","pausado"].includes(L.estado);
+  $("#masivoPausa").style.display = (L.estado==="procesando"||L.estado==="en_cola")? "" : "none";
+  $("#masivoReanudar").style.display = L.estado==="pausado"? "" : "none";
+  $("#masivoCancelar").style.display = activo? "" : "none";
+  $("#masivoNuevo").style.display = activo? "none" : "";
+  const proc = {pendiente:["","Pendiente"],consultando:["info","Consultando"],listo:["ok","Listo"],error:["bad","Error"]};
+  $("#masivoTabla").innerHTML = `<table><tr><th>Orden</th><th>Proceso</th><th>Estado Shalom</th><th>Actualización</th><th>Contenido</th><th>Pago</th><th>Observación</th></tr>${
+    L.items.map(x=>{ const r=x.resultado||{}; const [c,t]=proc[x.estado]||["",x.estado];
+      return `<tr><td>${esc(x.numero_orden)}</td><td>${pill(c,t)}</td><td>${esc(r.estado_actual||"—")}</td><td>${esc(r.fecha_actualizacion||"—")}</td>
+      <td>${esc(r.contenido||"—")}</td><td>${esc(r.tipo_pago? r.tipo_pago+(r.monto? " · S/ "+r.monto:"") : "—")}</td><td>${esc(x.error||"")}</td></tr>`; }).join("")}</table>`;
+}
+$("#masivoPreparar").onclick = masivoPreparar;
+$("#masivoIniciar").onclick = masivoIniciar;
+$("#masivoPausa").onclick = ()=>masivoAccion("pausar");
+$("#masivoReanudar").onclick = ()=>masivoAccion("reanudar");
+$("#masivoCancelar").onclick = ()=>masivoAccion("cancelar");
+$("#masivoCsv").onclick = masivoCsv;
+$("#masivoNuevo").onclick = ()=>{ M.lote=null; store.set("loteId",""); clearTimeout(M.timer); masivoRender(); $("#masivoDatos").focus(); };
+$("#masivoPermiso").onchange = masivoBotones;
+$("#masivoDatos").oninput = ()=>{ M.filas=[]; masivoBotones(); };
+if(store.get("loteId")){ M.lote = {id: store.get("loteId")}; masivoSeguir(); }
 masivoRender();
 
 /* ---------- historial ---------- */
