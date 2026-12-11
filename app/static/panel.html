@@ -184,7 +184,8 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
     <div class="rows">
       <div class="row"><span class="k">SHALOM_EMAIL / SHALOM_PASSWORD</span><span class="v">Sesión Shalom Pro</span></div>
       <div class="row"><span class="k">BROWSER_TOTAL_TIMEOUT_S</span><span class="v">Límite del navegador</span></div>
-      <div class="row"><span class="k">MODO_CONEXION</span><span class="v">auto · http · navegador</span></div>
+      <div class="row"><span class="k">WORKER_KEY</span><span class="v">Clave del teléfono</span></div>
+      <div class="row"><span class="k">MODO_CONEXION</span><span class="v">auto · worker · http · navegador</span></div>
       <div class="row"><span class="k">BLOQUEAR_CSS</span><span class="v">false si no aparece el formulario</span></div>
       <div class="row"><span class="k">SEL_NUMERO / SEL_CODIGO</span><span class="v">Selectores del formulario</span></div>
       <div class="row"><span class="k">INCLUIR_DATOS_CRUDOS</span><span class="v">true para depurar respuestas</span></div>
@@ -255,7 +256,12 @@ function analizar(est, dbg){
       const lentas = (est.eventos||[]).filter(e=>e.ok && !e.desde_cache && e.duracion_ms>30000).length;
       if (lentas) add("aviso", `${lentas} consultas lentas (> 30 s)`, "Las consultas con navegador son lentas en el plan gratuito.", "La caché de 10 min evita repetirlas; más CPU las acelera.");
     } else add("info","Aún no hay consultas","Los contadores se reinician cada vez que Render reinicia o duerme el servicio.","Usa la pestaña «Probar rastreo».");
-    if (!est.sesion_pro_configurada) add("aviso","Sin sesión de Shalom Pro","La página de rastreo y su reCAPTCHA suelen exigir sesión iniciada.","Agrega SHALOM_EMAIL y SHALOM_PASSWORD en Render → Environment.");
+    const w = est.worker||{};
+    if (!w.configurado) add("critico","Falta WORKER_KEY en Render","Sin esa clave el teléfono no puede conectarse.","Agrega WORKER_KEY en Render → Environment y ponla en la app.");
+    else if (!w.conectado) add("critico","Teléfono worker desconectado", w.ultimo_contacto_s!=null? `Último contacto hace ${fmtUptime(w.ultimo_contacto_s)}.` : "Nunca se ha conectado desde el último reinicio.","Abre la app Shalom Worker en el teléfono dedicado (WiFi, cargador y pantalla encendida).");
+    else add("ok","Teléfono worker conectado", `${w.dispositivo||"Dispositivo"} · ${w.completadas} completadas · ${w.fallidas} fallidas`);
+    if (w.ultimo_error && w.ultimo_error_hace_s!=null && w.ultimo_error_hace_s<3600) add("aviso","Error reciente en el teléfono", w.ultimo_error, "Mira la pantalla del teléfono: si Shalom pide iniciar sesión, revisa correo y contraseña en Ajustes de la app.");
+    if (!est.sesion_pro_configurada && !w.conectado) add("aviso","Sin sesión de Shalom Pro","La página de rastreo y su reCAPTCHA suelen exigir sesión iniciada.","Agrega SHALOM_EMAIL y SHALOM_PASSWORD en Render → Environment.");
     else if (!est.sesion_pro_activa) add("info","Sesión Pro configurada, aún no activa","El login se hace dentro del navegador en la primera consulta y dura ~25 min.");
     else add("ok","Sesión Shalom Pro activa","El token de sesión está vigente.");
     if (est.http_en_pausa) add("info","Método rápido (HTTP) en pausa",`Shalom lo rechazó hace poco; se reintentará en ${Math.ceil(est.http_pausa_restante_s/60)} min.`,"Es normal mientras Shalom exija reCAPTCHA: las consultas van directo al navegador.");
@@ -285,7 +291,7 @@ function analizar(est, dbg){
         if (/no termin/i.test(n.error)) add("critico","Chromium no terminó a tiempo", n.error, "Render Free (0.1 CPU) es insuficiente para el navegador. Opción gratuita: Hugging Face Spaces (2 CPU).");
         else add("critico","El navegador falló al iniciar", n.error, "Revisa los logs de Render; suele ser falta de memoria o una librería del sistema.");
       } else {
-        add("ok",`Chromium abrió la página en ${fmtMs(n.tiempo_ms)}`, `HTTP ${n.status} · stealth: ${n.stealth}`);
+        add("ok",`${n.navegador||"El navegador"} abrió la página en ${fmtMs(n.tiempo_ms)}`, `HTTP ${n.status} · stealth: ${n.stealth}`);
         if (n.webdriver) add("aviso","El navegador se delata como automatizado","navigator.webdriver = true", "Revisar que playwright-stealth esté instalado.");
         if (!n.grecaptcha_cargado) add("critico","reCAPTCHA no cargó en el navegador","Sin reCAPTCHA la web no puede generar el token de búsqueda.","Pon BLOQUEAR_CSS=false y revisa que no se bloqueen dominios de Google.");
         if (!n.formulario_numero || !n.formulario_codigo) add("critico","No se encontró el formulario de rastreo",`Campos encontrados: número ${n.formulario_numero}, código ${n.formulario_codigo}.`,"Puede requerir sesión (SHALOM_EMAIL/PASSWORD) o hay que ajustar SEL_NUMERO y SEL_CODIGO.");
@@ -322,10 +328,15 @@ async function cargarEstado(){
     ["Errores", c.error||0, topError(c)],
     ["Tiempo medio", fmtMs(prom), "sin contar caché"],
     ["En caché", e.cache.entradas, `TTL ${e.cache.ttl_s/60} min`],
+    ["Teléfono", (e.worker||{}).conectado? "Conectado":"Desconectado", (e.worker||{}).dispositivo||"Shalom Worker"],
   ].map(([l,v,h])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${esc(v)}</div><div class="h">${esc(h)}</div></div>`).join("");
   const si=(b)=>b?pill("ok","Sí"):pill("","No");
   $("#config").innerHTML = [
     ["Modo de conexión", esc(e.modo_conexion)],
+    ["Teléfono worker", (e.worker||{}).conectado? pill("ok","Conectado") : pill("bad","Desconectado")],
+    ["Tareas en cola", (e.worker||{}).en_cola ?? 0],
+    ["Chromium en Render", e.navegador_servidor? "Activado" : "Desactivado (lento)"],
+    ["Navegador del servidor", esc(e.navegador||"—")],
     ["Método rápido (HTTP)", e.http_en_pausa? pill("warn",`En pausa ${Math.ceil(e.http_pausa_restante_s/60)} min`) : pill("ok","Disponible")],
     ["Sesión Shalom Pro configurada", si(e.sesion_pro_configurada)],
     ["Sesión Shalom Pro activa", si(e.sesion_pro_activa)],
@@ -397,7 +408,7 @@ function renderDiagnostico(d, ms){
     else {
       const yn=(b,bueno=true)=> (b===bueno)? pill("ok",b?"Sí":"No") : pill("bad",b?"Sí":"No");
       html += [
-        ["Estado HTTP", n.status], ["Tiempo", fmtMs(n.tiempo_ms)], ["Título", esc(n.titulo)],
+        ["Navegador", esc(n.navegador||"—")], ["Estado HTTP", n.status], ["Tiempo", fmtMs(n.tiempo_ms)], ["Título", esc(n.titulo)],
         ["Stealth", esc(n.stealth)], ["Detectado como bot (webdriver)", yn(!!n.webdriver,false)],
         ["reCAPTCHA cargado", yn(!!n.grecaptcha_cargado)], ["Campo N° de orden", n.formulario_numero], ["Campo código", n.formulario_codigo],
         ["Cookies", Object.keys(n.cookies||{}).length], ["Retos", (n.retos_detectados||[]).join(", ")||"ninguno"],
@@ -423,8 +434,8 @@ const PISTAS = {
   404:"Shalom no encontró la orden: revisa número y código.",
   422:"Datos inválidos: solo letras, números y guiones.",
   502:"Shalom respondió pero no se pudieron leer los datos. Activa INCLUIR_DATOS_CRUDOS para ver la respuesta.",
-  503:"Shalom bloqueó la consulta (reCAPTCHA). Configura la sesión de Shalom Pro.",
-  504:"El navegador no terminó a tiempo: Render Free tiene muy poca CPU.",
+  503:"Teléfono desconectado o Shalom bloqueó la consulta. Revisa la pestaña Resumen.",
+  504:"El teléfono o el navegador no respondieron a tiempo. Revisa que la app siga abierta.",
 };
 async function rastrear(){
   const numero=$("#num").value.trim(), codigo=$("#cod").value.trim();

@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import logging
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 from app.config import settings
-from app.schemas import DebugConexionResponse, ErrorResponse, RastreoRequest, RastreoResponse
+from app.schemas import (
+    DebugConexionResponse,
+    ErrorResponse,
+    RastreoRequest,
+    RastreoResponse,
+    ResultadoWorker,
+)
 from app.services.shalom_client import ShalomClient, ShalomError
 
 logging.basicConfig(
@@ -56,6 +63,13 @@ def cliente(request: Request) -> ShalomClient:
 async def verificar_api_key(x_api_key: str | None = Header(default=None)) -> None:
     if settings.api_key and x_api_key != settings.api_key:
         raise HTTPException(status_code=401, detail="X-API-Key inválida o ausente")
+
+
+async def verificar_worker(x_worker_key: str | None = Header(default=None)) -> None:
+    if not settings.worker_key:
+        raise HTTPException(status_code=503, detail="WORKER_KEY no está configurada en el servidor")
+    if not secrets.compare_digest(x_worker_key or "", settings.worker_key):
+        raise HTTPException(status_code=401, detail="Clave de worker inválida")
 
 
 @app.exception_handler(ShalomError)
@@ -135,3 +149,23 @@ async def debug_conexion(
 async def limpiar_cache(c: ShalomClient = Depends(cliente)):
     await c.cerrar()
     return {"ok": True, "mensaje": "Caché vaciada"}
+
+
+@app.get("/api/v1/worker/tarea", tags=["Worker"], dependencies=[Depends(verificar_worker)])
+async def worker_tarea(
+    espera: int = Query(25, ge=0, le=50, description="Segundos de long-polling"),
+    x_worker_info: str | None = Header(default=None),
+    c: ShalomClient = Depends(cliente),
+):
+    """El teléfono pide la próxima búsqueda. 204 si no hay tareas."""
+    tarea = await c.worker.siguiente(espera, x_worker_info)
+    if tarea is None:
+        return Response(status_code=204)
+    return tarea
+
+
+@app.post("/api/v1/worker/resultado", tags=["Worker"], dependencies=[Depends(verificar_worker)])
+async def worker_resultado(r: ResultadoWorker, c: ShalomClient = Depends(cliente)):
+    """El teléfono entrega los datos crudos capturados en el navegador."""
+    aceptado = c.worker.resultado(r.id, r.model_dump())
+    return {"ok": True, "aceptado": aceptado}

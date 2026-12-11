@@ -50,7 +50,15 @@ class Settings:
     shalom_email: str = _str("SHALOM_EMAIL", "")
     shalom_password: str = _str("SHALOM_PASSWORD", "")
 
-    # --- Estrategia de conexión: auto | http | navegador ---
+    # --- Teléfono worker (app Android) ---
+    worker_key: str = _str("WORKER_KEY", "")
+    worker_timeout_s: int = _int("WORKER_TIMEOUT_S", 75)
+    worker_online_s: int = _int("WORKER_ONLINE_S", 60)
+    # Chromium dentro de Render (muy lento en el plan gratuito). En modo auto solo
+    # se usa si NAVEGADOR_SERVIDOR=true.
+    navegador_servidor: bool = _bool("NAVEGADOR_SERVIDOR", False)
+
+    # --- Estrategia de conexión: auto | http | worker | navegador ---
     modo_conexion: str = _str("MODO_CONEXION", "auto").lower()
     # Si el método HTTP falla por reto/captcha, se salta durante N segundos
     pausa_http_segundos: int = _int("PAUSA_HTTP_SEGUNDOS", 600)
@@ -64,11 +72,10 @@ class Settings:
     # Tiempo máximo total de una consulta con navegador (Render Free = 0.1 CPU)
     browser_total_timeout_s: int = _int("BROWSER_TOTAL_TIMEOUT_S", 90)
     bloquear_css: bool = _bool("BLOQUEAR_CSS", True)
-    user_agent: str = _str(
-        "BROWSER_USER_AGENT",
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-    )
+    # Navegador: "chrome" = Google Chrome real instalado en la imagen Docker
+    browser_channel: str = _str("BROWSER_CHANNEL", "chrome")
+    # Vacío = se genera según la versión real de Chrome (sin "HeadlessChrome")
+    user_agent: str = os.getenv("BROWSER_USER_AGENT", "").strip()
     sel_numero: str = _str(
         "SEL_NUMERO",
         'input[name*="numero" i], input[id*="numero" i], input[placeholder*="orden" i], '

@@ -40,7 +40,7 @@ class RastreoResponse(BaseModel):
     agencia_destino: str | None = None
     fecha_actualizacion: str | None = None
     movimientos: list[Movimiento] = Field(default_factory=list)
-    metodo: Literal["curl_cffi", "playwright"]
+    metodo: Literal["curl_cffi", "playwright", "worker"]
     desde_cache: bool = False
     consultado_en: datetime
     datos_crudos: Any | None = Field(
@@ -77,3 +77,10 @@ class DebugConexionResponse(BaseModel):
     objetivos: list[ObjetivoDebug]
     prueba_api: dict[str, Any] | None = None
     navegador: dict[str, Any] | None = None
+
+
+class ResultadoWorker(BaseModel):
+    id: str = Field(..., max_length=64)
+    ok: bool
+    datos: dict[str, Any] | None = None
+    error: str | None = Field(None, max_length=2000)

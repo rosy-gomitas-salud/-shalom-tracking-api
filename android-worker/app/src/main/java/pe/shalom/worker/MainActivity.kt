@@ -1,0 +1,328 @@
+package pe.shalom.worker
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.coroutines.resume
+
+class MainActivity : Activity() {
+
+    companion object {
+        const val API_DEFECTO = "https://shalom-tracking-api-free.onrender.com"
+        const val RASTREO_DEFECTO = "https://shalom.com.pe/rastrea"
+        const val LOGIN_DEFECTO = "https://shalom.com.pe/rastrea/login"
+    }
+
+    private lateinit var prefs: SharedPreferences
+    private lateinit var web: WebView
+    private lateinit var lblEstado: TextView
+    private lateinit var lblDetalle: TextView
+    private lateinit var btnPausa: Button
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var bucle: Job? = null
+    private var pausado = false
+    private var hechas = 0
+    private var fallidas = 0
+    private var ultimo = "—"
+    private var cargaPendiente: CompletableDeferred<String>? = null
+    private var hookNativo = false
+
+    // ------------------------------------------------------------------ ciclo de vida
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        prefs = getSharedPreferences("worker", MODE_PRIVATE)
+        construirUi()
+        configurarWebView()
+        if (clave().isBlank()) mostrarAjustes() else iniciar()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        web.destroy()
+        super.onDestroy()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
+    }
+
+    // ------------------------------------------------------------------ preferencias
+    private fun pref(k: String, d: String = "") = prefs.getString(k, d)?.trim().orEmpty().ifBlank { d }
+    private fun apiUrl() = pref("api", API_DEFECTO)
+    private fun clave() = pref("clave")
+    private fun urlRastreo() = pref("rastreo", RASTREO_DEFECTO)
+    private fun urlLogin() = pref("login", LOGIN_DEFECTO)
+    private fun email() = pref("email")
+    private fun password() = pref("password")
+
+    // ------------------------------------------------------------------ interfaz
+    private fun construirUi() {
+        val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val barra = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(8), dp(8))
+            setBackgroundColor(Color.parseColor("#F0F3F9"))
+        }
+        val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        lblEstado = TextView(this).apply { textSize = 15f; setTextColor(Color.parseColor("#121826")) }
+        lblDetalle = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#5D6678")) }
+        textos.addView(lblEstado)
+        textos.addView(lblDetalle)
+        btnPausa = Button(this).apply { text = "Pausar"; setOnClickListener { alternarPausa() } }
+        val btnAjustes = Button(this).apply { text = "Ajustes"; setOnClickListener { mostrarAjustes() } }
+        barra.addView(textos, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        barra.addView(btnPausa)
+        barra.addView(btnAjustes)
+        web = WebView(this)
+        raiz.addView(barra, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        raiz.addView(web, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(raiz)
+        estado("Iniciando…", color = "#5D6678")
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun estado(texto: String, color: String = "#121826") {
+        lblEstado.text = texto
+        lblEstado.setTextColor(Color.parseColor(color))
+        val hora = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        lblDetalle.text = "Hechas $hechas · Fallidas $fallidas · Último: $ultimo · $hora"
+    }
+
+    private fun alternarPausa() {
+        pausado = !pausado
+        btnPausa.text = if (pausado) "Reanudar" else "Pausar"
+        if (pausado) estado("⏸ En pausa: puedes usar la web manualmente", "#A35F00")
+        else estado("● Conectando con la API…", "#2457D6")
+    }
+
+    private fun mostrarAjustes() {
+        val caja = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun campo(etiqueta: String, valor: String, tipo: Int = InputType.TYPE_CLASS_TEXT): EditText {
+            caja.addView(TextView(this).apply { text = etiqueta; textSize = 12f; setPadding(0, dp(10), 0, 0) })
+            return EditText(this).apply { setText(valor); inputType = tipo; setSingleLine(); caja.addView(this) }
+        }
+        val eApi = campo("URL de la API", apiUrl(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val eClave = campo("Clave del worker (WORKER_KEY)", clave())
+        val eEmail = campo("Correo de Shalom Pro", email(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS)
+        val ePass = campo("Contraseña de Shalom Pro", password(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        val eRastreo = campo("URL de rastreo", urlRastreo(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val eLogin = campo("URL de login", urlLogin(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        AlertDialog.Builder(this)
+            .setTitle("Ajustes del worker")
+            .setView(ScrollView(this).apply { addView(caja) })
+            .setPositiveButton("Guardar") { _, _ ->
+                prefs.edit()
+                    .putString("api", eApi.text.toString().trim())
+                    .putString("clave", eClave.text.toString().trim())
+                    .putString("email", eEmail.text.toString().trim())
+                    .putString("password", ePass.text.toString())
+                    .putString("rastreo", eRastreo.text.toString().trim())
+                    .putString("login", eLogin.text.toString().trim())
+                    .apply()
+                iniciar()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    // ------------------------------------------------------------------ WebView
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configurarWebView() {
+        with(web.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            loadsImagesAutomatically = true
+            mediaPlaybackRequiresUserGesture = true
+            // Quita la marca "; wv" para presentarse como Chrome normal
+            userAgentString = userAgentString.replace("; wv", "")
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(web, Scripts.HOOK, setOf("*"))
+            hookNativo = true
+        }
+        web.webChromeClient = WebChromeClient()
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                if (!hookNativo) view.evaluateJavascript(Scripts.HOOK, null)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (!hookNativo) view.evaluateJavascript(Scripts.HOOK, null)
+                CookieManager.getInstance().flush()
+                cargaPendiente?.complete(url)
+            }
+        }
+    }
+
+    private suspend fun cargar(url: String) {
+        val d = CompletableDeferred<String>()
+        cargaPendiente = d
+        web.loadUrl(url)
+        withTimeoutOrNull(35_000) { d.await() }
+        cargaPendiente = null
+    }
+
+    private suspend fun evaluar(js: String): JSONObject = suspendCancellableCoroutine { cont ->
+        web.evaluateJavascript(js) { raw ->
+            val obj = try {
+                if (raw == null || raw == "null") JSONObject() else JSONObject(raw)
+            } catch (e: Exception) {
+                JSONObject().put("raw", raw)
+            }
+            if (cont.isActive) cont.resume(obj)
+        }
+    }
+
+    // ------------------------------------------------------------------ bucle principal
+    private fun iniciar() {
+        bucle?.cancel()
+        if (clave().isBlank()) {
+            estado("Falta la clave del worker: toca Ajustes", "#C0262D")
+            return
+        }
+        val api = Api(apiUrl(), clave())
+        bucle = scope.launch {
+            cargar(urlRastreo())
+            if (pideLogin()) iniciarSesion()
+            while (isActive) {
+                if (pausado) { delay(2000); continue }
+                estado("● Esperando pedidos", "#13804B")
+                var tarea: JSONObject? = null
+                try {
+                    tarea = withContext(Dispatchers.IO) { api.siguienteTarea() }
+                } catch (e: Exception) {
+                    if (!isActive) break
+                    estado("✕ Sin conexión con la API: ${e.message}", "#C0262D")
+                    delay(5000)
+                }
+                if (tarea != null) procesar(api, tarea)
+            }
+        }
+    }
+
+    private suspend fun procesar(api: Api, tarea: JSONObject) {
+        val id = tarea.getString("id")
+        val numero = tarea.getString("numero")
+        val codigo = tarea.getString("codigo")
+        val limite = tarea.optLong("timeout_s", 70).coerceIn(20, 120) * 1000 - 5000
+        estado("⟳ Rastreando orden …${numero.takeLast(3)}", "#2457D6")
+        val respuesta = JSONObject().put("id", id)
+        try {
+            val datos = withTimeout(limite) { buscar(numero, codigo) }
+            respuesta.put("ok", true).put("datos", datos)
+            hechas++
+            ultimo = "…${numero.takeLast(3)} ✓"
+        } catch (e: TimeoutCancellationException) {
+            fallidas++
+            ultimo = "…${numero.takeLast(3)} tiempo agotado"
+            respuesta.put("ok", false).put("error", "Tiempo agotado en el teléfono (${limite / 1000} s)")
+        } catch (e: Exception) {
+            fallidas++
+            ultimo = "…${numero.takeLast(3)} ✕"
+            respuesta.put("ok", false).put("error", e.message ?: e.javaClass.simpleName)
+        }
+        try {
+            withContext(Dispatchers.IO) { api.enviarResultado(respuesta) }
+        } catch (e: Exception) {
+            estado("✕ No se pudo entregar el resultado: ${e.message}", "#C0262D")
+            delay(3000)
+        }
+    }
+
+    private suspend fun pideLogin(): Boolean = evaluar(Scripts.PIDE_LOGIN).optBoolean("login")
+
+    private suspend fun iniciarSesion(): Boolean {
+        if (email().isBlank() || password().isBlank()) return false
+        estado("🔑 Iniciando sesión en Shalom Pro", "#2457D6")
+        if (!pideLogin()) {
+            cargar(urlLogin())
+            delay(2000)
+        }
+        val r = evaluar(Scripts.login(email(), password()))
+        if (r.optString("estado") != "enviado") return false
+        for (i in 0 until 20) {
+            delay(1000)
+            val s = evaluar(Scripts.ESTADO)
+            if (s.optInt("logins") > 0 && !pideLogin()) break
+            if (!pideLogin() && i > 3) break
+        }
+        delay(1500)
+        return !pideLogin()
+    }
+
+    /** Ejecuta una búsqueda en la web real de Shalom y devuelve los datos crudos capturados. */
+    private suspend fun buscar(numero: String, codigo: String): JSONObject {
+        cargar(urlRastreo())
+        delay(2500) // reCAPTCHA v3 necesita cargar antes de buscar
+        if (pideLogin()) {
+            if (!iniciarSesion()) throw Exception("Shalom pide iniciar sesión y no se pudo (revisa correo y contraseña)")
+            cargar(urlRastreo())
+            delay(2500)
+        }
+        var r = evaluar(Scripts.buscar(numero, codigo))
+        if (r.optString("estado") == "sin_formulario") {
+            cargar(urlRastreo())
+            delay(4000)
+            r = evaluar(Scripts.buscar(numero, codigo))
+        }
+        when (r.optString("estado")) {
+            "enviado" -> Unit
+            "sin_boton" -> throw Exception("No se encontró el botón Buscar en ${r.optString("url")}")
+            else -> throw Exception("No se encontró el formulario de rastreo en ${r.optString("url")}")
+        }
+        var vista = false
+        for (i in 0 until 45) {
+            delay(1000)
+            val s = evaluar(Scripts.ESTADO)
+            if (s.optInt("busquedas") > 0) { vista = true; break }
+            if (i > 6 && s.optInt("capturas") > 0) break
+        }
+        delay(2000) // deja que la página descifre y pinte el resultado
+        return evaluar(Scripts.RECOLECTAR).put("busqueda_vista", vista).put("hook_nativo", hookNativo)
+    }
+}

@@ -25,6 +25,7 @@ from cachetools import TTLCache
 from curl_cffi.requests import AsyncSession
 
 from app.config import settings
+from app.services.worker import WorkerHub
 
 log = logging.getLogger("shalom")
 
@@ -71,7 +72,8 @@ FRASES_NO_ENCONTRADO = (
     "datos incorrectos", "orden inválida", "orden invalida", "código incorrecto",
     "codigo incorrecto",
 )
-FRASES_SEGURIDAD = ("verificación de seguridad", "verificacion de seguridad", "recaptcha", "captcha")
+FRASES_SEGURIDAD = ("verificación de seguridad", "verificacion de seguridad", "recaptcha", "captcha",
+                    "validar tu conexion", "validar tu conexión")
 
 DOMINIOS_BLOQUEADOS = (
     "google-analytics.com", "googletagmanager.com", "doubleclick.net", "facebook.net",
@@ -361,7 +363,7 @@ def revisar_errores(payload: Any, http_status: int | None = None) -> None:
     msg = mensaje_de(payload).lower()
     if any(f in msg for f in FRASES_SEGURIDAD):
         raise BloqueoDetectado(
-            "Shalom rechazó la verificación de seguridad (reCAPTCHA).",
+            "Shalom rechazó la verificación de seguridad (reCAPTCHA o sesión).",
             detalle={"http_status": http_status, "mensaje": mensaje_de(payload)},
         )
     if any(f in msg for f in FRASES_NO_ENCONTRADO):
@@ -417,7 +419,9 @@ class ShalomClient:
         self._bearer: str | None = None
         self._bearer_expira = 0.0
         self._ultimo_stealth = "sin aplicar"
+        self._navegador_info = "sin abrir"
         self._inicio = time.time()
+        self.worker = WorkerHub()
         self._eventos: deque = deque(maxlen=50)
         self._contadores: Counter = Counter()
 
@@ -460,9 +464,13 @@ class ShalomClient:
             "modo_conexion": settings.modo_conexion,
             "http_en_pausa": self.http_en_pausa(),
             "http_pausa_restante_s": max(0, int(self._http_pausa_hasta - time.time())),
+            "navegador": self._navegador_info if self._navegador_info != "sin abrir"
+            else f"{settings.browser_channel or 'chromium'} (aún no abierto)",
             "sesion_pro_configurada": bool(settings.shalom_email and settings.shalom_password),
             "sesion_pro_activa": bool(self._bearer and time.time() < self._bearer_expira),
             "api_key_activa": bool(settings.api_key),
+            "navegador_servidor": settings.navegador_servidor,
+            "worker": self.worker.estado(),
             "cache": {"entradas": len(self._cache), "ttl_s": settings.cache_ttl_segundos},
             "limites": {"timeout_total_navegador_s": settings.browser_total_timeout_s,
                         "timeout_paso_navegador_ms": settings.browser_timeout_ms,
@@ -520,7 +528,37 @@ class ShalomClient:
             raise BloqueoDetectado(
                 "El método HTTP no pudo obtener datos y MODO_CONEXION=http.", detalle=intentos
             )
+
+        if modo in ("auto", "worker"):
+            if self.worker.online():
+                return await self._rastrear_worker(numero, codigo, intentos)
+            intentos.append("worker: teléfono desconectado")
+            if modo == "worker" or not settings.navegador_servidor:
+                raise BloqueoDetectado(
+                    "El teléfono worker no está conectado. Abre la app Shalom Worker "
+                    "en el teléfono dedicado.",
+                    detalle=intentos,
+                )
         return await self._rastrear_navegador(numero, codigo, intentos)
+
+    async def _rastrear_worker(self, numero: str, codigo: str, intentos: list[str]) -> dict:
+        try:
+            r = await self.worker.ejecutar(numero, codigo, settings.worker_timeout_s)
+        except asyncio.TimeoutError as e:
+            raise ShalomError(
+                f"El teléfono no respondió en {settings.worker_timeout_s} s.",
+                detalle={"intentos": intentos}, status_code=504,
+            ) from e
+        if not r.get("ok"):
+            raise ShalomError(
+                f"El teléfono reportó un error: {r.get('error')}",
+                detalle={"intentos": intentos}, status_code=502,
+            )
+        d = r.get("datos") or {}
+        return self._procesar(
+            numero, codigo, d.get("capturas") or [], d.get("crudo"), d.get("status"), d.get("texto") or "",
+            intentos, "worker",
+        )
 
     def _armar(self, numero: str, codigo: str, datos: dict, metodo: str, crudo: Any) -> dict:
         return {
@@ -613,8 +651,11 @@ class ShalomClient:
                 detalle={"intentos": intentos},
                 status_code=504,
             ) from e
+        return self._procesar(numero, codigo, capturas, crudo, status, texto, intentos, "playwright")
 
-        candidatos: list[Any] = list(capturas)
+    def _procesar(self, numero: str, codigo: str, capturas: list, crudo: Any,
+                  status: int | None, texto: str, intentos: list[str], metodo: str) -> dict:
+        candidatos: list[Any] = [c for c in capturas if isinstance(c, (dict, list))]
         if crudo is not None and not (isinstance(crudo, dict) and crudo.get("encrypted")):
             candidatos.append(crudo)
             revisar_errores(crudo, status)
@@ -628,7 +669,7 @@ class ShalomClient:
             if p > mejor_puntaje:
                 mejor, mejor_payload, mejor_puntaje = d, c, p
         if mejor:
-            return self._armar(numero, codigo, mejor, "playwright", mejor_payload)
+            return self._armar(numero, codigo, mejor, metodo, mejor_payload)
 
         bajo = (texto or "").lower()
         if any(f in bajo for f in FRASES_SEGURIDAD) and status and status >= 400:
@@ -641,7 +682,7 @@ class ShalomClient:
 
         datos = parse_texto(texto)
         if puntaje(datos) > 0:
-            return self._armar(numero, codigo, datos, "playwright", {"texto": texto[:5000]})
+            return self._armar(numero, codigo, datos, metodo, {"texto": texto[:5000]})
 
         raise ShalomError(
             "No se pudieron extraer datos del rastreo.",
@@ -661,7 +702,7 @@ class ShalomClient:
 
         async with self._browser_sem:
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
+                browser = await self._lanzar(p)
                 try:
                     context, page = await self._nuevo_contexto(browser)
 
@@ -715,9 +756,35 @@ class ShalomClient:
                 finally:
                     await browser.close()
 
+    async def _lanzar(self, p):
+        """Abre Google Chrome real (channel=chrome). Si no está, intenta el Chromium de Playwright."""
+        errores = []
+        canales = [settings.browser_channel] if settings.browser_channel else []
+        canales.append("")  # respaldo: Chromium de Playwright, si estuviera instalado
+        for canal in canales:
+            try:
+                kwargs = {"headless": True, "args": CHROMIUM_ARGS}
+                if canal:
+                    kwargs["channel"] = canal
+                browser = await p.chromium.launch(**kwargs)
+                nombre = "Google Chrome" if canal == "chrome" else (canal or "Chromium")
+                self._navegador_info = f"{nombre} {browser.version}"
+                return browser
+            except Exception as e:
+                errores.append(f"{canal or 'chromium'}: {str(e).splitlines()[0][:200]}")
+        raise BloqueoDetectado("No se pudo abrir el navegador en el servidor.", detalle=errores)
+
+    @staticmethod
+    def _user_agent(browser) -> str:
+        if settings.user_agent:
+            return settings.user_agent
+        mayor = (browser.version or "131").split(".")[0]
+        return (f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                f"Chrome/{mayor}.0.0.0 Safari/537.36")
+
     async def _nuevo_contexto(self, browser):
         context = await browser.new_context(
-            user_agent=settings.user_agent,
+            user_agent=self._user_agent(browser),
             locale="es-PE",
             timezone_id="America/Lima",
             viewport={"width": 1280, "height": 800},
@@ -898,7 +965,7 @@ class ShalomClient:
         async with self._browser_sem:
             try:
                 async with async_playwright() as p:
-                    browser = await p.chromium.launch(headless=True, args=CHROMIUM_ARGS)
+                    browser = await self._lanzar(p)
                     try:
                         context, page = await self._nuevo_contexto(browser)
                         stealth = self._ultimo_stealth
@@ -912,6 +979,7 @@ class ShalomClient:
                             "status": resp.status if resp else None,
                             "url_final": page.url,
                             "titulo": await page.title(),
+                            "navegador": self._navegador_info,
                             "stealth": stealth,
                             "webdriver": await page.evaluate("navigator.webdriver"),
                             "grecaptcha_cargado": await page.evaluate("typeof window.grecaptcha !== 'undefined'"),
