@@ -272,7 +272,7 @@ async def contenidos():
 
 @app.get("/api/v1/registro/config", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
 async def registro_config(g: GestorRegistros = Depends(gestor_reg)):
-    return {"registro_real_habilitado": settings.registro_real, "url_registro": settings.registro_url,
+    return {"registro_real_habilitado": settings.registro_real, "url_registro": settings.registro_url, "clic": settings.registro_clic, "requiere_api_key_para_real": not bool(settings.api_key),
             "pausa_s": settings.registro_pausa_s, "max_items": settings.registro_max_items,
             **g.ver_origen()}
 

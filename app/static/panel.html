@@ -939,7 +939,7 @@ async function regConfig(){
   $("#regOrigenActual").textContent = r.data.origen ? "Origen de hoy: "+r.data.origen : "Aún no eligieron el origen de hoy.";
   if(r.data.origen && !$("#regOrigen").value) $("#regOrigen").value = r.data.origen;
   $("#regModo").innerHTML = r.data.registro_real_habilitado
-    ? pill("warn","Registro real habilitado en el servidor") + ' <span class="sub">Úsalo solo después de probar en modo prueba.</span>'
+    ? pill("warn","Registro real habilitado en el servidor") + ' <span class="sub">'+(r.data.requiere_api_key_para_real? "Falta configurar API_KEY en Render para poder usarlo." : "Úsalo solo después de probar en modo prueba.")+'</span>'
     : pill("ok","Solo modo prueba (REGISTRO_REAL desactivado en Render)");
   $("#regModoSel").querySelector('[value="real"]').disabled = !r.data.registro_real_habilitado;
   regBotones();

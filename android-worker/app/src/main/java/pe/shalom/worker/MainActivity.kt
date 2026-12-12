@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         const val API_DEFECTO = "https://shalom-tracking-api-free.onrender.com"
         const val RASTREO_DEFECTO = "https://shalom.com.pe/rastrea"
         const val LOGIN_DEFECTO = "https://shalom.com.pe/rastrea/login"
-        const val REGISTRO_DEFECTO = "https://pro.shalom.pe/registro"
+        const val REGISTRO_DEFECTO = "https://pro.shalom.pe/home"
     }
 
     private lateinit var prefs: SharedPreferences
@@ -75,10 +75,34 @@ class MainActivity : Activity() {
         prefs = getSharedPreferences("worker", MODE_PRIVATE)
         construirUi()
         configurarWebView()
+        mantenerActiva()
         if (clave().isBlank()) mostrarAjustes() else iniciar()
     }
 
+    private fun mantenerActiva() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+            val i = android.content.Intent(this, KeepAliveService::class.java)
+            if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName) && !prefs.getBoolean("bateria_pedida", false)) {
+                prefs.edit().putBoolean("bateria_pedida", true).apply()
+                startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:$packageName")
+                    )
+                )
+            }
+        } catch (e: Exception) {
+            // si el sistema lo rechaza, la app sigue funcionando en primer plano
+        }
+    }
+
     override fun onDestroy() {
+        stopService(android.content.Intent(this, KeepAliveService::class.java))
         scope.cancel()
         web.destroy()
         super.onDestroy()
@@ -413,6 +437,15 @@ class MainActivity : Activity() {
         return evaluar(Scripts.INSPECCIONAR).put("pasos", pasos)
     }
 
+    private fun hoy(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun huellasHoy(): Set<String> =
+        (prefs.getStringSet("huellas", emptySet()) ?: emptySet()).filter { it.startsWith(hoy()) }.toSet()
+
+    private fun guardarHuella(h: String) {
+        prefs.edit().putStringSet("huellas", huellasHoy() + h).commit()
+    }
+
     private fun norm(s: String): String =
         java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("\\s+"), " ").trim()
@@ -452,8 +485,22 @@ class MainActivity : Activity() {
             "celular" to celular, "destino" to t.getString("destino"), "contenido" to t.getString("contenido"),
             "clave" to t.getString("clave")
         )
+        val huella = t.optString("huella")
+        if (confirmar && huella.isNotBlank() && !t.optBoolean("forzar", false) && huellasHoy().contains(huella))
+            throw Falla("duplicado", "Este teléfono ya registró este envío hoy: no se repite (nada se envió).")
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
+        for (c in t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }) {
+            val r = evaluar(Scripts.clicTexto(c))
+            if (r.optString("estado") != "pulsado") {
+                // quizá ya estamos en el formulario; se comprueba abajo
+                break
+            }
+            delay(4500)
+        }
+        val vista = evaluar(Scripts.regLeer(origen)).optJSONObject("campos")
+        if (vista?.optJSONObject("dni") == null)
+            throw Falla("abrir", "No encontré el formulario de registro (estoy en ${evaluar(Scripts.regLeer(origen)).optString("url")}). Usa «Inspeccionar formulario».")
         evaluar(Scripts.REG_LIMPIAR)
 
         // 1) Origen y destino (listas con catálogo)
@@ -511,6 +558,7 @@ class MainActivity : Activity() {
         if (e.optString("estado") != "enviado")
             throw Falla("envio", "No pulsé el botón final (${e.optString("estado")}): ${e.optJSONArray("botones")}. Nada se envió.")
         regEnviado = true
+        if (huella.isNotBlank()) guardarHuella(huella)
         datos.put("enviado", true).put("fase", "enviado").put("boton", e.optString("boton"))
         var res = JSONObject()
         var dialogoAceptado = false

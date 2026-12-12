@@ -89,6 +89,7 @@ class Job:
         self.continuar.set()
         self.despertar = asyncio.Event()
         self.cancelado = False
+        self.forzar = False
         self.items = items
 
 
@@ -141,6 +142,12 @@ class GestorRegistros:
                 "El registro real está desactivado en el servidor (REGISTRO_REAL). "
                 "Usa el modo prueba o actívalo en Render."
             )
+        if req.modo == "real" and not settings.api_key:
+            raise PermissionError(
+                "Para registrar de verdad configura primero API_KEY en Render y ponla en Ajustes del panel: "
+                "así nadie más puede crear registros con tu cuenta.")
+        hoy = _hoy()
+        self.huellas = {h: v for h, v in self.huellas.items() if h.startswith(hoy)}
         origen = self.origen["origen"]
         items, duplicados = [], []
         for r in req.registros:
@@ -159,6 +166,7 @@ class GestorRegistros:
         if not items:
             raise FileExistsError(duplicados)
         job = Job(items, origen, req.modo)
+        job.forzar = req.permitir_duplicados
         self.jobs[job.id] = job
         while len(self.jobs) > 10:
             viejo = next(iter(self.jobs))
@@ -305,7 +313,8 @@ class GestorRegistros:
             "origen": job.origen, "destino": it["destino"], "dni": it["dni"],
             "nombres": it["nombres"], "apellidos": it["apellidos"], "celular": it["celular"],
             "contenido": it["contenido"], "clave": it["clave"], "paquete": it["paquete"],
-            "referencia": it.get("referencia"),
+            "referencia": it.get("referencia"), "clic": settings.registro_clic,
+            "huella": it["huella"], "forzar": job.forzar,
         }
         try:
             r = await self.hub.ejecutar_tarea(payload, settings.registro_timeout_s)
@@ -343,6 +352,8 @@ class GestorRegistros:
             self.huellas[it["huella"]] = it["item_id"]
             return False
         it["estado"], it["error"] = "error", msg
+        if d.get("fase") == "duplicado":
+            self.huellas[it["huella"]] = it["item_id"]
         if d.get("fase") == "sesion":
             self.pausar(job, "Shalom Pro pide iniciar sesión y no se pudo: revisa correo y contraseña.")
             it["estado"] = "pendiente"
