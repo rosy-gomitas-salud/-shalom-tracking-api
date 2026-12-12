@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Panel · Shalom Tracking API</title>
+<title>Shalom Tracking API · Centro de operaciones</title>
 <style>
 :root{
   --bg:#f4f6f9;--surface:#fff;--surface-2:#f0f2f6;--border:#e2e6ee;--text:#121826;--muted:#5d6678;
@@ -86,6 +86,95 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;opacity:0;transition:.25s;pointer-events:none;z-index:50}
 .toast.on{opacity:1;transform:translateX(-50%)}
 @media (max-width:520px){.grid2{grid-template-columns:1fr}.kpi .v{font-size:21px}}
+
+/* V4 · Sistema visual profesional; no modifica el cliente de la API. */
+:root{--bg:#f3f6fb;--surface:#fff;--surface-2:#f5f7fb;--border:#dce3ed;--text:#162238;--muted:#52637b;--brand:#2359d5;--brand-soft:#eaf0ff;--radius:16px;--shadow:0 3px 12px rgba(20,41,77,.045);--action:#2359d5;--side:#14233c;--side-text:#dce7fa;--side-active:#2b4674}
+@media(prefers-color-scheme:dark){:root{--bg:#101722;--surface:#182233;--surface-2:#202c40;--border:#334158;--text:#edf3fc;--muted:#aab9cf;--brand:#91b1ff;--brand-soft:#283c62;--shadow:none;--action:#295ed7;--side:#111a2a;--side-active:#2b4674}}
+body{font-size:14px;line-height:1.55}
+header{background:var(--side);color:#fff;border:0}
+.top{padding:22px 18px;gap:12px;max-width:none}
+.logo{width:44px;height:44px;flex:0 0 44px;border-radius:12px;background:#3266e3;font-size:22px;box-shadow:inset 0 0 0 1px #ffffff26}
+.top h1{font-size:15px;letter-spacing:-.02em}.top small{color:#b9c9e4;font-size:11px}
+.top .pill{background:#273a56;color:#dce7fa;padding:6px 10px}
+.top .pill.ok{background:#163c32;color:#8fe6ba}.top .pill.bad{background:#4e2630;color:#ffb0b4}.top .pill.warn{background:#493716;color:#ffd28a}
+nav{gap:6px;padding:0 12px 14px;max-width:none}
+nav button{display:flex;align-items:center;gap:11px;border:0;border-radius:9px;color:var(--side-text);font-size:13px;font-weight:600;padding:12px 14px;text-align:left;transition:background .15s ease}
+nav button:hover{background:#ffffff12;color:white}
+nav button.on{background:var(--side-active);color:#fff;box-shadow:inset 3px 0 0 #83a6ff}
+nav .navicon{display:inline-flex;align-items:center;justify-content:center;width:20px;flex:0 0 20px}
+.navicon svg{width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.sidefoot{display:none}
+main{max-width:1440px;padding:28px 24px 48px}
+.pagehead{margin:0 0 22px;padding:0 0 17px;border-bottom:1px solid var(--border)}
+.eyebrow{font-size:11px;text-transform:uppercase;font-weight:800;color:var(--brand);letter-spacing:.12em;margin:0 0 5px}
+.pagehead h2{font-size:clamp(24px,3vw,32px);line-height:1.2;letter-spacing:-.035em;margin:0 0 8px}
+.pagehead p{color:var(--muted);margin:0;max-width:75ch}
+.card{padding:22px;margin-bottom:18px;box-shadow:var(--shadow);min-width:0}
+.card h2{font-size:17px;line-height:1.35;letter-spacing:-.015em}
+.card .sub{font-size:13px;line-height:1.6;margin-bottom:18px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin-bottom:18px}
+.kpi{padding:18px 16px;box-shadow:var(--shadow);position:relative;overflow:hidden}
+.kpi .l{font-size:11px;letter-spacing:.065em}
+.kpi .v{font-size:29px;line-height:1.2;letter-spacing:-.035em;margin:8px 0 4px;overflow-wrap:anywhere}
+.kpi .h{line-height:1.45}
+.btn{display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:43px;padding:10px 15px;background:var(--surface);font-size:14px;border-radius:9px;line-height:1.35;text-decoration:none;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){background:var(--surface-2);border-color:var(--brand)}
+.btn.primary{background:var(--action);border-color:var(--action);color:#fff}
+.btn.primary:hover:not(:disabled){background:#1748b5;border-color:#1748b5}
+.btn.sm{min-height:36px}.btn:disabled{cursor:not-allowed;opacity:.5}
+label{font-size:13px;color:var(--text);margin-bottom:6px}
+input,textarea,select{min-width:0;max-width:100%;min-height:44px;border-radius:9px}
+input[type=checkbox]{min-height:auto;accent-color:var(--action);width:18px!important;height:18px}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8}
+:where(button,a,input,textarea,select,summary):focus-visible{outline:3px solid var(--brand);outline-offset:3px}
+.grid2{gap:16px;margin-bottom:18px}
+#masivoDatos{min-height:150px;line-height:1.7!important}
+#masivoRepetir{margin-bottom:16px!important}
+.rows .row{padding:12px 0;align-items:flex-start}
+.finding{padding:14px;background:var(--surface-2);margin-top:10px}
+.finding .ic{width:30px;height:30px}
+.tablewrap{margin-top:14px;border:1px solid var(--border);border-radius:10px;overflow-x:auto}
+table{font-size:13px;min-width:480px}
+th,td{padding:12px 13px;line-height:1.45}
+th{background:var(--surface-2);white-space:nowrap;font-size:11px;letter-spacing:.035em;text-transform:uppercase}
+tr:hover td{background:var(--surface-2)}
+.bar{height:9px}.state{font-size:24px;letter-spacing:-.02em}
+.route{gap:10px}.route span{padding:9px 12px}
+.timeline li{padding-bottom:20px}
+.toast{max-width:calc(100vw - 28px);text-align:center}
+@media(min-width:900px){
+  header{position:fixed;inset:0 auto 0 0;width:252px;display:flex;flex-direction:column;overflow-y:auto}
+  .top{flex-wrap:wrap;padding:24px 18px 26px}
+  .top .grow{min-width:0}
+  .top .pill{margin:6px 0 0 0;max-width:100%;white-space:normal}
+  nav{display:flex;flex-direction:column;overflow:visible;padding:0 12px;gap:5px}
+  nav button{width:100%}
+  .sidefoot{display:block;margin-top:auto;padding:22px 18px;color:#b9c9e4;font-size:12px;border-top:1px solid #ffffff18}
+  .sidefoot a{display:block;color:#dce7fa;text-decoration:none;font-weight:600;margin-bottom:5px}
+  .sidefoot a:hover{text-decoration:underline}
+  main{margin:0 0 0 252px;padding:32px clamp(24px,3vw,48px) 48px}
+}
+@media(max-width:899px){
+  .top{padding:13px 16px}.logo{width:38px;height:38px;flex-basis:38px;font-size:19px}
+  nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:0 10px 10px;overflow:visible}
+  nav button{justify-content:center;padding:8px 6px;gap:5px;font-size:12px;min-height:36px}
+  nav .navicon{width:16px;flex-basis:16px}.navicon svg{width:16px;height:16px}
+  nav button.on{box-shadow:inset 0 -2px 0 #83a6ff}
+  main{padding:21px 16px 32px}
+}
+@media(max-width:520px){
+  header{position:relative}.top{gap:8px;padding:12px 10px}
+  .top h1{font-size:13px}.top small{font-size:10px}
+  .top .pill{font-size:10px;padding:5px 7px;max-width:112px;white-space:normal}
+  nav button{font-size:11px;white-space:normal;line-height:1.15}
+  main{padding:18px 12px 30px}.pagehead{margin-bottom:16px;padding-bottom:13px}
+  .card{padding:15px;margin-bottom:12px}.card h2{font-size:16px}
+  .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.kpi{padding:13px 10px}.kpi .v{font-size:23px}
+  .grid2{grid-template-columns:1fr;gap:12px}.btns{gap:8px}
+  .btns>.btn{flex:1 1 130px}.row{gap:8px}.row .v{min-width:0}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+
 </style>
 </head>
 <body>
@@ -95,19 +184,21 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
     <div class="grow"><h1>Shalom Tracking API</h1><small id="ver">Panel de control</small></div>
     <span class="pill" id="salud"><span class="dot"></span>Comprobando…</span>
   </div>
-  <nav>
-    <button data-tab="resumen" class="on">Resumen</button>
-    <button data-tab="diagnostico">Diagnóstico</button>
-    <button data-tab="rastreo">Probar rastreo</button>
-    <button data-tab="masivo">Rastreo masivo</button>
-    <button data-tab="historial">Historial</button>
-    <button data-tab="ajustes">Ajustes</button>
+  <nav aria-label="Navegación principal">
+    <button data-tab="resumen" class="on"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>Resumen</span></button>
+    <button data-tab="diagnostico"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span>Diagnóstico</span></button>
+    <button data-tab="rastreo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><span>Rastreo individual</span></button>
+    <button data-tab="masivo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="16" width="16" height="5" rx="1"/></svg></span><span>Rastreo masivo</span></button>
+    <button data-tab="historial"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg></span><span>Historial</span></button>
+    <button data-tab="ajustes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.5" fill="var(--side)"/><circle cx="16" cy="17" r="2.5" fill="var(--side)"/></svg></span><span>Ajustes</span></button>
   </nav>
+  <div class="sidefoot"><a href="/docs">Documentación de la API ↗</a><span>Centro de operaciones · V4</span></div>
 </header>
 
 <main>
 <!-- RESUMEN -->
 <section id="resumen" class="on">
+  <div class="pagehead"><p class="eyebrow">Centro de operaciones</p><h2>Resumen del sistema</h2><p>Consulta la disponibilidad, los indicadores y la configuración efectiva del servicio.</p></div>
   <div class="kpis" id="kpis"></div>
   <div class="card">
     <h2>Salud del sistema</h2>
@@ -123,6 +214,7 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 
 <!-- DIAGNÓSTICO -->
 <section id="diagnostico">
+  <div class="pagehead"><p class="eyebrow">Sistema</p><h2>Diagnóstico de conexión</h2><p>Comprueba la comunicación con Shalom y consulta los resultados técnicos de las pruebas.</p></div>
   <div class="card">
     <h2>Diagnóstico de conexión con Shalom</h2>
     <p class="sub">La prueba rápida tarda unos segundos. La prueba con navegador abre Chromium y puede tardar hasta el límite configurado.</p>
@@ -138,8 +230,9 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 
 <!-- RASTREO -->
 <section id="rastreo">
+  <div class="pagehead"><p class="eyebrow">Seguimiento</p><h2>Rastreo individual</h2><p>Consulta el estado de un envío propio o autorizado con su número y código de orden.</p></div>
   <div class="card">
-    <h2>Probar un rastreo</h2>
+    <h2>Datos del envío</h2>
     <p class="sub">Envía una consulta real a <code>POST /api/v1/rastreo</code>.</p>
     <div class="grid2">
       <div><label for="num">N° de orden</label><input id="num" inputmode="text" autocomplete="off" placeholder="Ej. 12345678"></div>
@@ -153,8 +246,9 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 
 <!-- RASTREO MASIVO -->
 <section id="masivo">
+  <div class="pagehead"><p class="eyebrow">Seguimiento</p><h2>Rastreo masivo</h2><p>Gestiona tus lotes, supervisa su avance y exporta los resultados para Excel.</p></div>
   <div class="card">
-    <h2>Rastreo masivo</h2>
+    <h2>Crear lote de seguimiento</h2>
     <p class="sub">Hasta 200 envíos propios o autorizados. Pega dos columnas desde Excel (orden y código) o una línea por envío. El lote corre en el servidor: puedes cerrar el panel y volver después.</p>
     <label for="masivoDatos">N° de orden y código</label>
     <textarea id="masivoDatos" rows="7" autocomplete="off" placeholder="107167556	WHKH&#10;107167557, ABCD" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
@@ -194,6 +288,7 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 
 <!-- HISTORIAL -->
 <section id="historial">
+  <div class="pagehead"><p class="eyebrow">Actividad</p><h2>Historial de consultas</h2><p>Revisa los eventos del servidor y las peticiones realizadas durante esta sesión.</p></div>
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
       <div><h2>Últimas consultas en el servidor</h2><p class="sub" style="margin:0">Hasta 50 eventos desde el último reinicio.</p></div>
@@ -210,6 +305,7 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
 
 <!-- AJUSTES -->
 <section id="ajustes">
+  <div class="pagehead"><p class="eyebrow">Administración</p><h2>Configuración de la API</h2><p>Administra la clave de acceso y consulta la documentación técnica del servicio.</p></div>
   <div class="card">
     <h2>Clave de la API</h2>
     <p class="sub">Solo si configuraste <code>API_KEY</code> en Render. Se guarda en este navegador.</p>
