@@ -218,6 +218,58 @@ main{max-width:1580px}.pagehead{border-bottom:0;padding-bottom:0;margin-bottom:2
 @media(max-width:899px){.navgroup{display:none}nav{grid-template-columns:repeat(3,minmax(0,1fr))}.top{margin-bottom:4px}.portalbar{margin-bottom:16px}.docshero{padding:18px}.docshero h2{font-size:24px}}
 @media(max-width:520px){header{border-right:0;border-bottom:1px solid var(--border)}.portalbar{font-size:11px}.docshero .btns>.btn{flex:1 1 100%}.doccontent .card h2{font-size:18px}}
 
+
+/* V6 — identidad roja corporativa, estilo editorial limpio. */
+:root{
+ --bg:#f7f7f9;--surface:#fff;--surface-2:#f7f7f9;--border:#e6e4e8;
+ --text:#24212a;--muted:#68636f;--brand:#bd1428;--brand-dark:#9e1022;--brand-soft:#fcecef;
+ --action:#bd1428;--side:#fff;--side-text:#514b57;--side-active:#fcecef;
+ --radius:12px;--shadow:0 2px 8px #29162206;
+}
+@media(prefers-color-scheme:dark){:root{
+ --bg:#171419;--surface:#211c23;--surface-2:#2a242d;--border:#403741;
+ --text:#f6f0f3;--muted:#bdb0bb;--brand:#ff8998;--brand-dark:#a71028;--brand-soft:#43232c;
+ --action:#bd1428;--side:#211c23;--side-text:#d5cad3;--side-active:#43232c;--shadow:none;
+}}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
+header{border-top:4px solid var(--action);background:var(--side)}
+.logo{background:var(--action);border-radius:11px;box-shadow:0 4px 12px #bd142822}
+.top h1{font-weight:800;letter-spacing:-.035em}
+.top small{font-weight:500}
+nav button{font-weight:600;padding:12px 13px;border-radius:8px}
+nav button.on{background:var(--side-active);color:var(--brand);box-shadow:inset 3px 0 0 var(--brand)}
+nav button:hover{background:var(--surface-2)}
+.navgroup{letter-spacing:.12em}
+.portalbar{font-size:12px;letter-spacing:.015em}
+.pagehead h2{font-weight:800;letter-spacing:-.045em}
+.card,.kpi{box-shadow:var(--shadow);border:1px solid var(--border)}
+.card{padding:24px}
+.card h2{font-weight:750}
+.btn.primary{background:var(--action);border-color:var(--action);color:#fff;box-shadow:0 2px 5px #bd142818}
+.btn.primary:hover:not(:disabled){background:var(--brand-dark);border-color:var(--brand-dark)}
+.btn:not(.primary):hover:not(:disabled){background:var(--brand-soft);border-color:var(--brand)}
+.docshero{position:relative;overflow:hidden;background:linear-gradient(115deg,#8d0b20 0%,#bf142a 64%,#d52c42 100%);padding:36px;border-radius:14px;box-shadow:0 10px 25px #ae16241a}
+.docshero:after{content:"";position:absolute;pointer-events:none;width:240px;height:240px;border:1px solid #ffffff22;border-radius:50%;right:-80px;top:-105px;box-shadow:0 0 0 25px #ffffff0c,0 0 0 52px #ffffff09}
+.docshero>*{position:relative;z-index:1}
+.docshero .eyebrow{color:#ffe0e4;font-size:11px}
+.docshero h2{font-size:clamp(26px,3.5vw,38px);line-height:1.16;font-weight:800}
+.docshero p{color:#fff1f3}
+.docshero .btn{color:#a21025;background:white;border-color:white}
+.docshero .btn:hover{background:#ffe8ec;border-color:#ffe8ec}
+.docshero .btn+.btn{color:white;border-color:#ffffff88;background:transparent}
+.docshero .btn+.btn:hover{background:#ffffff20;color:white}
+.docnote{border-left-color:var(--brand);background:var(--brand-soft)}
+.codeheader{background:#30232a;color:#ead9df}
+.codeheader button{background:#49323c;border-color:#79535f;color:white}
+.doccontent pre{background:#21191f;color:#f6e7ed}
+.method.get{background:#e9edf2;color:#3d4d62}
+.method.post{background:#e0f3e8;color:#17603b}
+.endpoint{border-radius:9px}
+.bar i{background:var(--action)}
+.timeline li.last:before{background:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
+@media(max-width:899px){header{border-top-width:3px}nav button{padding:8px 6px}nav button.on{box-shadow:inset 0 -2px 0 var(--brand)}.docshero{padding:24px}}
+@media(max-width:520px){.card{padding:16px}.docshero{padding:20px}.docshero h2{font-size:27px}.top h1{font-size:13px}}
+
 </style>
 </head>
 <body>
@@ -239,11 +291,11 @@ main{max-width:1580px}.pagehead{border-bottom:0;padding-bottom:0;margin-bottom:2
     <div class="navgroup">Administración</div>
     <button data-tab="ajustes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.5" fill="var(--side)"/><circle cx="16" cy="17" r="2.5" fill="var(--side)"/></svg></span><span>Ajustes</span></button>
   </nav>
-  <div class="sidefoot"><a href="/docs">Documentación de la API ↗</a><span>Portal de operaciones · V5</span></div>
+  <div class="sidefoot"><a href="/docs">Documentación de la API ↗</a><span>Portal de operaciones · V6</span></div>
 </header>
 
 <main>
-<div class="portalbar"><span>Shalom API / Portal V5</span><a href="/docs">API interactiva ↗</a></div>
+<div class="portalbar"><span>Shalom API / Portal V6</span><a href="/docs">API interactiva ↗</a></div>
 <section id="documentacion">
   <div class="pagehead"><p class="eyebrow">Desarrolladores / Introducción</p><h2>Documentación de la API</h2><p>Integra el rastreo de envíos en tus sistemas con la API REST y respuestas JSON.</p></div>
   <div class="docshero" id="intro"><p class="eyebrow">API REST · v1</p><h2>Shalom Tracking API</h2><p>Consulta individual, seguimiento por lotes y monitoreo del servicio en un solo portal.</p><div class="btns"><a class="btn" href="/docs">Explorar API interactiva ↗</a><a class="btn" href="#rastreo" data-portal-tab="rastreo">Ir al rastreo individual</a></div></div>
