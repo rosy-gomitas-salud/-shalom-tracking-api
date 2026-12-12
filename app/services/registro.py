@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from app.config import settings
 from app.services.agencias import AGENCIAS, CONTENIDOS, _norm, buscar_agencias, resolver_agencia
-from app.services.worker import WorkerHub
+from app.services.worker import TareaNoEntregada, WorkerHub
 
 LIMA = timezone(timedelta(hours=-5))
 FINALES = {"terminado", "cancelado"}
@@ -309,6 +309,10 @@ class GestorRegistros:
         }
         try:
             r = await self.hub.ejecutar_tarea(payload, settings.registro_timeout_s)
+        except TareaNoEntregada:
+            it["estado"], it["error"] = "error", "El teléfono no llegó a recibir la tarea (nada se envió): se puede reintentar."
+            it["duracion_ms"] = int((time.perf_counter() - t0) * 1000)
+            return False
         except asyncio.TimeoutError:
             # Sin respuesta: puede haberse enviado. Nunca se reintenta solo.
             it["estado"] = "incierto" if confirmar else "error"

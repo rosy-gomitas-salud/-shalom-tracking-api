@@ -15,6 +15,10 @@ from typing import Any
 from app.config import settings
 
 
+class TareaNoEntregada(asyncio.TimeoutError):
+    """La tarea nunca llegó al teléfono (seguía en cola): es seguro reintentarla."""
+
+
 class WorkerHub:
     def __init__(self) -> None:
         self.cola: asyncio.Queue = asyncio.Queue()
@@ -26,6 +30,7 @@ class WorkerHub:
         self.ultimo_error: str | None = None
         self.ultimo_error_hora: float | None = None
         self.ultimo_crudo: dict[str, Any] | None = None
+        self.entregadas: dict[str, float] = {}
 
     def online(self) -> bool:
         return time.time() - self.ultimo_contacto < settings.worker_online_s
@@ -42,10 +47,27 @@ class WorkerHub:
             "timeout_s": timeout_s,
             "creado": int(time.time()),
         })
+        return await self._esperar(tarea_id, futuro, timeout_s, gracia_s=120)
+
+    async def _esperar(self, tarea_id: str, futuro: asyncio.Future, timeout_s: int, gracia_s: int) -> dict[str, Any]:
+        """El plazo corre desde que el teléfono recibe la tarea; antes puede esperar turno
+        detrás de otras (rastreos o registros). Si nunca la recibe: TareaNoEntregada."""
+        creado = time.time()
         try:
-            return await asyncio.wait_for(futuro, timeout_s + 15)
+            while True:
+                try:
+                    return await asyncio.wait_for(asyncio.shield(futuro), 3)
+                except asyncio.TimeoutError:
+                    pass
+                recibida = self.entregadas.get(tarea_id)
+                if recibida is None:
+                    if time.time() - creado > timeout_s + 15 + gracia_s:
+                        raise TareaNoEntregada()
+                elif time.time() - recibida > timeout_s + 15:
+                    raise asyncio.TimeoutError()
         finally:
             self.pendientes.pop(tarea_id, None)
+            self.entregadas.pop(tarea_id, None)
 
     async def ejecutar_tarea(self, payload: dict[str, Any], timeout_s: int) -> dict[str, Any]:
         """Encola una tarea de cualquier tipo (registro, inspeccionar…) y espera al teléfono."""
@@ -54,10 +76,7 @@ class WorkerHub:
         self.pendientes[tarea_id] = futuro
         await self.cola.put({**payload, "id": tarea_id, "timeout_s": timeout_s,
                              "creado": int(time.time())})
-        try:
-            return await asyncio.wait_for(futuro, timeout_s + 15)
-        finally:
-            self.pendientes.pop(tarea_id, None)
+        return await self._esperar(tarea_id, futuro, timeout_s, gracia_s=300)
 
     async def siguiente(self, espera_s: int, info: str | None) -> dict[str, Any] | None:
         """Long-polling: devuelve la próxima tarea vigente o None si no hay."""
@@ -76,6 +95,7 @@ class WorkerHub:
                     return None
                 futuro = self.pendientes.get(tarea["id"])
                 if futuro is not None and not futuro.done():
+                    self.entregadas[tarea["id"]] = time.time()
                     return tarea
         finally:
             self.ultimo_contacto = time.time()
