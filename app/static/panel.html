@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Shalom Tracking API · Centro de operaciones</title>
+<title>Shalom Tracking API · Portal de desarrolladores</title>
 <style>
 :root{
   --bg:#f4f6f9;--surface:#fff;--surface-2:#f0f2f6;--border:#e2e6ee;--text:#121826;--muted:#5d6678;
@@ -175,6 +175,49 @@ tr:hover td{background:var(--surface-2)}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
 
+
+/* V5: portal de desarrolladores y operaciones */
+:root{--bg:#f8fafc;--surface:#ffffff;--surface-2:#f1f5f9;--border:#e0e6ee;--text:#172033;--muted:#58677c;--brand:#245bd8;--brand-soft:#eaf0ff;--action:#245bd8;--side:#ffffff;--side-text:#46556b;--side-active:#edf2ff;--radius:12px;--shadow:none}
+@media(prefers-color-scheme:dark){:root{--bg:#101722;--surface:#172233;--surface-2:#202c40;--border:#334158;--text:#edf3fc;--muted:#aab9cf;--brand:#91b1ff;--brand-soft:#283c62;--side:#172233;--side-text:#b9c8df;--side-active:#253a5c;--action:#295ed7}}
+header{background:var(--side);color:var(--text);border-right:1px solid var(--border)}
+.top{border-bottom:1px solid var(--border);margin-bottom:14px}
+.top h1{font-size:15px}.top small{color:var(--muted)}
+.logo{background:#245bd8;color:white;box-shadow:none}
+.top .pill{background:var(--surface-2);color:var(--muted)}.top .pill.ok{background:var(--ok-soft);color:var(--ok)}.top .pill.bad{background:var(--bad-soft);color:var(--bad)}.top .pill.warn{background:var(--warn-soft);color:var(--warn)}
+nav button{color:var(--side-text);border-radius:7px;font-weight:500}
+nav button:hover{background:var(--surface-2);color:var(--text)}
+nav button.on{background:var(--side-active);color:var(--brand);box-shadow:inset 3px 0 0 var(--brand);font-weight:700}
+.navgroup{padding:14px 14px 3px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}
+.sidefoot{color:var(--muted);border-color:var(--border)}.sidefoot a{color:var(--brand)}
+main{max-width:1580px}.pagehead{border-bottom:0;padding-bottom:0;margin-bottom:24px}
+.pagehead h2{font-size:clamp(26px,3vw,36px);letter-spacing:-.045em}
+.eyebrow{font-size:10px}
+.card{border-radius:12px}
+.portalbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 25px;border-bottom:1px solid var(--border);padding:0 0 14px;color:var(--muted);font-size:12px}
+.portalbar a{color:var(--brand);text-decoration:none;font-weight:600}.portalbar a:hover{text-decoration:underline}
+.docshero{padding:26px;background:linear-gradient(125deg,#13284b,#234da2);color:white;border-radius:14px;margin-bottom:20px}
+.docshero .eyebrow{color:#c2d5ff}.docshero h2{font-size:28px;margin:5px 0 8px;letter-spacing:-.04em}.docshero p{color:#e0e9ff;margin:0;max-width:65ch}
+.docshero .btns{margin-top:19px}.docshero .btn{color:#172033;background:white;border-color:white}.docshero .btn:hover{background:#dce8ff}
+.doclayout{display:grid;grid-template-columns:minmax(0,1fr) 190px;gap:22px;align-items:start}
+.docaside{position:sticky;top:24px;border-left:1px solid var(--border);padding-left:15px;font-size:12px}
+.docaside b{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.08em;margin-bottom:8px}
+.docaside a{display:block;color:var(--muted);text-decoration:none;padding:6px 0}.docaside a:hover{color:var(--brand)}
+.doccontent{min-width:0}.doccontent .card{scroll-margin-top:20px}
+.doccontent h3{font-size:14px;margin:20px 0 8px}
+.endpoint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2)}
+.endpoint code{overflow-wrap:anywhere;font-size:12px}
+.method{font:700 11px var(--mono);padding:4px 7px;border-radius:5px;display:inline-block}.method.get{background:#dceafe;color:#16499c}.method.post{background:#d9f4e6;color:#17603b}
+.codeheader{display:flex;align-items:center;justify-content:space-between;gap:8px;background:#18263c;color:#c4d3ec;border-radius:9px 9px 0 0;padding:9px 12px;font-size:12px}
+.codeheader button{color:#e3edff;background:#2d4162;border:1px solid #536b91;border-radius:5px;padding:5px 9px;cursor:pointer}
+.doccontent pre{background:#101d30;color:#e0eaff;border-radius:0 0 9px 9px;margin:0 0 18px;padding:16px;line-height:1.7;white-space:pre;overflow:auto;word-break:normal}
+.doccontent p{color:var(--muted)}.doccontent .card h2{font-size:19px}
+.doccontent .card>p:last-child{margin-bottom:0}
+.docnote{border-left:3px solid var(--brand);background:var(--brand-soft);border-radius:0 8px 8px 0;padding:12px 14px;font-size:13px;margin:14px 0;color:var(--text)}
+@media(min-width:900px){header{width:260px}main{margin-left:260px}.top{padding-bottom:20px}}
+@media(max-width:1190px){.doclayout{grid-template-columns:1fr}.docaside{display:none}}
+@media(max-width:899px){.navgroup{display:none}nav{grid-template-columns:repeat(3,minmax(0,1fr))}.top{margin-bottom:4px}.portalbar{margin-bottom:16px}.docshero{padding:18px}.docshero h2{font-size:24px}}
+@media(max-width:520px){header{border-right:0;border-bottom:1px solid var(--border)}.portalbar{font-size:11px}.docshero .btns>.btn{flex:1 1 100%}.doccontent .card h2{font-size:18px}}
+
 </style>
 </head>
 <body>
@@ -185,17 +228,45 @@ tr:hover td{background:var(--surface-2)}
     <span class="pill" id="salud"><span class="dot"></span>Comprobando…</span>
   </div>
   <nav aria-label="Navegación principal">
+    <div class="navgroup">Desarrolladores</div>
+    <button data-tab="documentacion"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4z"/><path d="M20 4h-3a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h2z"/></svg></span><span>Documentación</span></button>
+    <div class="navgroup">Operaciones</div>
     <button data-tab="resumen" class="on"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>Resumen</span></button>
     <button data-tab="diagnostico"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span>Diagnóstico</span></button>
     <button data-tab="rastreo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><span>Rastreo individual</span></button>
     <button data-tab="masivo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="16" width="16" height="5" rx="1"/></svg></span><span>Rastreo masivo</span></button>
     <button data-tab="historial"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg></span><span>Historial</span></button>
+    <div class="navgroup">Administración</div>
     <button data-tab="ajustes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.5" fill="var(--side)"/><circle cx="16" cy="17" r="2.5" fill="var(--side)"/></svg></span><span>Ajustes</span></button>
   </nav>
-  <div class="sidefoot"><a href="/docs">Documentación de la API ↗</a><span>Centro de operaciones · V4</span></div>
+  <div class="sidefoot"><a href="/docs">Documentación de la API ↗</a><span>Portal de operaciones · V5</span></div>
 </header>
 
 <main>
+<div class="portalbar"><span>Shalom API / Portal V5</span><a href="/docs">API interactiva ↗</a></div>
+<section id="documentacion">
+  <div class="pagehead"><p class="eyebrow">Desarrolladores / Introducción</p><h2>Documentación de la API</h2><p>Integra el rastreo de envíos en tus sistemas con la API REST y respuestas JSON.</p></div>
+  <div class="docshero" id="intro"><p class="eyebrow">API REST · v1</p><h2>Shalom Tracking API</h2><p>Consulta individual, seguimiento por lotes y monitoreo del servicio en un solo portal.</p><div class="btns"><a class="btn" href="/docs">Explorar API interactiva ↗</a><a class="btn" href="#rastreo" data-portal-tab="rastreo">Ir al rastreo individual</a></div></div>
+  <div class="doclayout">
+  <div class="doccontent">
+    <div class="card" id="doc-inicio"><h2>Primeros pasos</h2><p>Utiliza la URL base del servicio y realiza solicitudes HTTP con contenido JSON. Consulta Swagger para conocer todos los parámetros y esquemas vigentes.</p><div class="codeheader"><span>URL base</span><button type="button" data-copy="doc-base">Copiar</button></div><pre id="doc-base">https://shalom-tracking-api-free.onrender.com</pre><div class="docnote">Usa la API únicamente para consultar envíos propios o autorizados.</div></div>
+    <div class="card" id="doc-auth"><h2>Autenticación</h2><p>Si el servidor tiene configurada una clave de API, envíala en la cabecera X-API-Key. No publiques ni compartas tu clave en código de cliente.</p><div class="codeheader"><span>HTTP headers</span><button type="button" data-copy="doc-header">Copiar</button></div><pre id="doc-header">Content-Type: application/json
+X-API-Key: TU_API_KEY</pre></div>
+    <div class="card" id="doc-track"><h2>Rastreo individual</h2><div class="endpoint"><span class="method post">POST</span><code>/api/v1/rastreo</code></div><p>Envía el número y el código de orden. La respuesta incluye el estado, agencias, movimientos y otros detalles disponibles.</p><div class="codeheader"><span>cURL · ejemplo con valores ficticios</span><button type="button" data-copy="doc-curl">Copiar</button></div><pre id="doc-curl">curl -X POST 'https://shalom-tracking-api-free.onrender.com/api/v1/rastreo' \
+  -H 'Content-Type: application/json' \
+  -H 'X-API-Key: TU_API_KEY' \
+  -d '{"numero_orden":"12345678","codigo":"AB12"}'</pre><a class="btn" href="#rastreo" data-portal-tab="rastreo">Abrir herramienta de rastreo</a></div>
+    <div class="card" id="doc-batch"><h2>Rastreo masivo</h2><p>Crea un lote, consulta su progreso y exporta los resultados en CSV. La frecuencia de seguimiento se configura al crear el lote.</p><div class="endpoint"><span class="method post">POST</span><code>/api/v1/lotes</code></div><div class="codeheader"><span>JSON · ejemplo</span><button type="button" data-copy="doc-json">Copiar</button></div><pre id="doc-json">{
+  "items": [
+    {"numero_orden": "12345678", "codigo": "AB12"}
+  ],
+  "repetir_cada_horas": 0
+}</pre><div class="endpoint"><span class="method get">GET</span><code>/api/v1/lotes/{lote_id}</code></div><div class="endpoint"><span class="method get">GET</span><code>/api/v1/lotes/{lote_id}/csv</code></div><div class="docnote">Los lotes se mantienen en memoria y pueden perderse si el servicio se reinicia.</div><a class="btn" href="#masivo" data-portal-tab="masivo">Abrir rastreo masivo</a></div>
+    <div class="card" id="doc-status"><h2>Estado y diagnóstico</h2><div class="endpoint"><span class="method get">GET</span><code>/health</code></div><div class="endpoint"><span class="method get">GET</span><code>/api/v1/estado</code></div><p>Consulta la disponibilidad y los indicadores del servicio. Los códigos HTTP indican el resultado de la solicitud: 2xx para éxito, 4xx para errores de solicitud o acceso, y 5xx para errores del servicio.</p><a class="btn" href="/docs">Ver esquemas completos en Swagger ↗</a></div>
+  </div>
+  <aside class="docaside"><b>En esta página</b><a href="#doc-inicio">Primeros pasos</a><a href="#doc-auth">Autenticación</a><a href="#doc-track">Rastreo individual</a><a href="#doc-batch">Rastreo masivo</a><a href="#doc-status">Estado y diagnóstico</a></aside>
+  </div>
+</section>
 <!-- RESUMEN -->
 <section id="resumen" class="on">
   <div class="pagehead"><p class="eyebrow">Centro de operaciones</p><h2>Resumen del sistema</h2><p>Consulta la disponibilidad, los indicadores y la configuración efectiva del servicio.</p></div>
@@ -778,6 +849,19 @@ $("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
 
 salud().then(cargarEstado);
 renderSesion();
+</script>
+
+<script>
+(()=> {
+ const tabs=[...document.querySelectorAll('nav button[data-tab]')];
+ const valid=new Set(tabs.map(b=>b.dataset.tab));
+ const select=(id)=>{ const b=tabs.find(x=>x.dataset.tab===id); if(b)b.click(); };
+ tabs.forEach(b=>b.addEventListener('click',()=>{ const hash=b.dataset.tab==='documentacion'?'intro':b.dataset.tab; history.replaceState(null,'','#'+hash); window.scrollTo(0,0); }));
+ const openHash=()=>{const h=location.hash.slice(1); if(h==='intro'||h==='documentacion'||h.startsWith('doc-')){ const b=tabs.find(x=>x.dataset.tab==='documentacion'); if(b&&!b.classList.contains('on')){b.click();if(h.startsWith('doc-')){history.replaceState(null,'','#'+h);document.getElementById(h)?.scrollIntoView();}} }else if(valid.has(h)){select(h);} };
+ document.querySelectorAll('[data-portal-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();select(a.dataset.portalTab);}));
+ document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const el=document.getElementById(b.dataset.copy);if(!el)return;try{await navigator.clipboard.writeText(el.textContent);b.textContent='Copiado';setTimeout(()=>{b.textContent='Copiar'},1500);}catch(e){b.textContent='Selecciona el texto';}}));
+ window.addEventListener('hashchange',openHash);openHash();
+})();
 </script>
 </body>
 </html>
