@@ -315,12 +315,12 @@ async def listar_registros(g: GestorRegistros = Depends(gestor_reg)):
 
 
 @app.get("/api/v1/registros/inspeccionar", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
-async def inspeccionar_formulario(url: str | None = Query(None, max_length=300), g: GestorRegistros = Depends(gestor_reg)):
+async def inspeccionar_formulario(url: str | None = Query(None, max_length=300), clic: str | None = Query(None, max_length=200), g: GestorRegistros = Depends(gestor_reg)):
     if url and not re.match(r"^https://([a-z0-9-]+\.)*shalom\.(pe|com\.pe)(/|$)", url):
         raise HTTPException(status_code=422, detail="Solo se permiten direcciones de shalom.pe o shalom.com.pe")
     """El teléfono abre el formulario de registro y devuelve sus campos (para mapearlos)."""
     try:
-        return await g.inspeccionar(url)
+        return await g.inspeccionar(url, clic)
     except ConnectionError as e:
         raise HTTPException(status_code=503, detail=str(e))
     except asyncio.TimeoutError:

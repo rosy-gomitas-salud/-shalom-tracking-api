@@ -36,6 +36,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -402,7 +403,14 @@ class MainActivity : Activity() {
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
         delay(4000)
-        return evaluar(Scripts.INSPECCIONAR)
+        val pasos = JSONArray()
+        val clics = t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }
+        for (c in clics) {
+            val r = evaluar(Scripts.clicTexto(c))
+            pasos.put(JSONObject().put("clic", c).put("resultado", r.optString("estado")))
+            delay(4500)
+        }
+        return evaluar(Scripts.INSPECCIONAR).put("pasos", pasos)
     }
 
     private fun norm(s: String): String =

@@ -315,6 +315,22 @@ object Scripts {
         })(${JSONObject.quote(valor)})
     """.trimIndent()
 
+    /** Pulsa el elemento visible más pequeño cuyo texto empieza por el pedido (botones/tarjetas sin enlace). */
+    fun clicTexto(texto: String): String = """
+        (function (v) {
+          $REG
+          var n = norm(v);
+          var c = lista('a,button,[role=button],[role=link],li,h1,h2,h3,h4,p,span,div').filter(function (x) {
+            var t = norm(x.textContent);
+            return vis(x) && t.indexOf(n) === 0 && t.length < n.length + 80;
+          });
+          if (!c.length) return {estado: 'no_encontrado'};
+          c.sort(function (a, b) { return a.textContent.length - b.textContent.length; });
+          clic(c[0]); try { c[0].click(); } catch (e) {}
+          return {estado: 'pulsado', texto: c[0].textContent.trim().slice(0, 60)};
+        })(${JSONObject.quote(texto)})
+    """.trimIndent()
+
     /** Lee lo que quedó escrito en cada campo y si el origen aparece en la página. */
     fun regLeer(origen: String): String = """
         (function (origen) {
