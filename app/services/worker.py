@@ -47,6 +47,18 @@ class WorkerHub:
         finally:
             self.pendientes.pop(tarea_id, None)
 
+    async def ejecutar_tarea(self, payload: dict[str, Any], timeout_s: int) -> dict[str, Any]:
+        """Encola una tarea de cualquier tipo (registro, inspeccionar…) y espera al teléfono."""
+        tarea_id = uuid.uuid4().hex
+        futuro = asyncio.get_running_loop().create_future()
+        self.pendientes[tarea_id] = futuro
+        await self.cola.put({**payload, "id": tarea_id, "timeout_s": timeout_s,
+                             "creado": int(time.time())})
+        try:
+            return await asyncio.wait_for(futuro, timeout_s + 15)
+        finally:
+            self.pendientes.pop(tarea_id, None)
+
     async def siguiente(self, espera_s: int, info: str | None) -> dict[str, Any] | None:
         """Long-polling: devuelve la próxima tarea vigente o None si no hay."""
         self.ultimo_contacto = time.time()
@@ -77,6 +89,12 @@ class WorkerHub:
             self.ultimo_error = str(datos.get("error") or "error desconocido")[:300]
             self.ultimo_error_hora = time.time()
         d = datos.get("datos") or {}
+        if datos.get("tipo") in ("registro", "inspeccionar"):
+            futuro = self.pendientes.get(tarea_id)
+            if futuro is not None and not futuro.done():
+                futuro.set_result(datos)
+                return True
+            return False
         self.ultimo_crudo = {
             "recibido": int(time.time()),
             "ok": datos.get("ok"),

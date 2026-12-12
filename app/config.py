@@ -68,6 +68,15 @@ class Settings:
     cache_entregado_s: int = _int("CACHE_ENTREGADO_S", 86400)
     cache_ttl_min_s: int = _int("CACHE_TTL_MIN_S", 1800)
 
+    # --- Registro automático de envíos (Shalom Pro) ---
+    # Llave 1: sin REGISTRO_REAL=true en Render, todo registro se queda en "prueba"
+    # (la app llena el formulario y NO pulsa el botón final).
+    registro_real: bool = _bool("REGISTRO_REAL", False)
+    registro_url: str = _str("SHALOM_REGISTRO_URL", "https://pro.shalom.pe/registro")
+    registro_pausa_s: int = _int("REGISTRO_PAUSA_S", 15)
+    registro_timeout_s: int = _int("REGISTRO_TIMEOUT_S", 120)
+    registro_max_items: int = _int("REGISTRO_MAX_ITEMS", 100)
+
     # --- Rastreo masivo ---
     lote_max_items: int = _int("LOTE_MAX_ITEMS", 200)
     lote_pausa_s: float = float(_str("LOTE_PAUSA_S", "2"))

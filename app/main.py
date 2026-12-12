@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import secrets
 from contextlib import asynccontextmanager
@@ -21,6 +22,14 @@ from app.schemas import (
     ResultadoWorker,
 )
 from app.services.lotes import GestorLotes, Lote
+from app.services.registro import (
+    CONTENIDOS,
+    GestorRegistros,
+    Job,
+    LoteRegistroRequest,
+    OrigenRequest,
+    catalogo_agencias,
+)
 from app.services.shalom_client import ShalomClient, ShalomError
 
 logging.basicConfig(
@@ -35,6 +44,7 @@ PANEL = Path(__file__).parent / "static" / "panel.html"
 async def lifespan(app: FastAPI):
     app.state.cliente = ShalomClient()
     app.state.lotes = GestorLotes(app.state.cliente)
+    app.state.registros = GestorRegistros(app.state.cliente.worker)
     log.info("API iniciada (modo=%s)", settings.modo_conexion)
     yield
     await app.state.cliente.cerrar()
@@ -235,3 +245,105 @@ async def csv_lote(lote: Lote = Depends(lote_o_404), g: GestorLotes = Depends(ge
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="rastreo-masivo-{lote.id}.csv"'},
     )
+
+
+# ---------------------------------------------------------------- registro de envíos
+def gestor_reg(request: Request) -> GestorRegistros:
+    return request.app.state.registros
+
+
+def job_o_404(job_id: str, g: GestorRegistros = Depends(gestor_reg)) -> Job:
+    job = g.obtener(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Registro no encontrado (¿se reinició el servidor?)")
+    return job
+
+
+@app.get("/api/v1/agencias", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def agencias(buscar: str = "", limite: int = Query(20, ge=1, le=700)):
+    return {"agencias": catalogo_agencias(buscar, limite)}
+
+
+@app.get("/api/v1/contenidos", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def contenidos():
+    return {"contenidos": CONTENIDOS}
+
+
+@app.get("/api/v1/registro/config", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def registro_config(g: GestorRegistros = Depends(gestor_reg)):
+    return {"registro_real_habilitado": settings.registro_real, "url_registro": settings.registro_url,
+            "pausa_s": settings.registro_pausa_s, "max_items": settings.registro_max_items,
+            **g.ver_origen()}
+
+
+@app.post("/api/v1/origen", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def fijar_origen(datos: OrigenRequest, g: GestorRegistros = Depends(gestor_reg)):
+    try:
+        g.fijar_origen(datos.origen)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Esa agencia no está en el catálogo (GET /api/v1/agencias?buscar=…).")
+    return g.ver_origen()
+
+
+@app.post("/api/v1/registros/validar", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def validar_registros(datos: LoteRegistroRequest, g: GestorRegistros = Depends(gestor_reg)):
+    return {"problemas": g.validar(datos.registros)}
+
+
+@app.post("/api/v1/registros", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def crear_registros(datos: LoteRegistroRequest, g: GestorRegistros = Depends(gestor_reg)):
+    if len(datos.registros) > settings.registro_max_items:
+        raise HTTPException(status_code=422, detail=f"Máximo {settings.registro_max_items} registros por lote")
+    problemas = g.validar(datos.registros)
+    if problemas:
+        return JSONResponse(status_code=422, content=ErrorResponse(
+            error="Hay datos que no están en el catálogo de Shalom.", detalle=problemas).model_dump())
+    try:
+        job, duplicados = g.crear(datos)
+    except PermissionError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except FileExistsError as e:
+        return JSONResponse(status_code=409, content=ErrorResponse(
+            error="Todos esos envíos ya se registraron hoy.", detalle=e.args[0]).model_dump())
+    return {**g.resumen(job), "duplicados": duplicados}
+
+
+@app.get("/api/v1/registros", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def listar_registros(g: GestorRegistros = Depends(gestor_reg)):
+    return [g.resumen(j, con_items=False) for j in reversed(g.jobs.values())]
+
+
+@app.get("/api/v1/registros/inspeccionar", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def inspeccionar_formulario(g: GestorRegistros = Depends(gestor_reg)):
+    """El teléfono abre el formulario de registro y devuelve sus campos (para mapearlos)."""
+    try:
+        return await g.inspeccionar()
+    except ConnectionError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=504, detail="El teléfono no respondió a tiempo.")
+
+
+@app.get("/api/v1/registros/{job_id}", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def ver_registro(job: Job = Depends(job_o_404), g: GestorRegistros = Depends(gestor_reg)):
+    return g.resumen(job)
+
+
+@app.post("/api/v1/registros/{job_id}/{accion}", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def accion_registro(accion: str, job: Job = Depends(job_o_404), g: GestorRegistros = Depends(gestor_reg)):
+    if accion == "pausar":
+        g.pausar(job)
+    elif accion == "reanudar":
+        g.reanudar(job)
+    elif accion == "cancelar":
+        g.cancelar(job)
+    else:
+        raise HTTPException(status_code=404, detail="Acción no válida")
+    return g.resumen(job)
+
+
+@app.get("/api/v1/registros/{job_id}/csv", tags=["Registro"], dependencies=[Depends(verificar_api_key)])
+async def csv_registro(job: Job = Depends(job_o_404), g: GestorRegistros = Depends(gestor_reg)):
+    return Response(
+        content=g.csv(job).encode("utf-8"), media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="registros-{job.id}.csv"'})

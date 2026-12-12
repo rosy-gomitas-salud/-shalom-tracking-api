@@ -35,7 +35,7 @@ object Scripts {
           function red(url, status, body) {
             try {
               url = String(url || '');
-              if (!/rastrea\/buscar|pro\/login/.test(url)) return;
+              if (!/rastrea\/buscar|\/web\/pro\//.test(url)) return;
               if (window.__shalomRed.length < 20)
                 window.__shalomRed.push({url: url, status: status, body: String(body || '').slice(0, 200000), t: Date.now()});
             } catch (e) {}
@@ -166,5 +166,226 @@ object Scripts {
             url: location.href
           };
         })()
+    """
+
+    // ------------------------------------------------------------------ registro de envíos
+    private val REG = """
+        function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+        function vis(e) { return !!e && (e.offsetParent !== null || (e.getClientRects && e.getClientRects().length > 0)); }
+        function lista(q) { return Array.prototype.slice.call(document.querySelectorAll(q)); }
+        function rotulo(e) {
+          var t = [];
+          try { if (e.labels) for (var i = 0; i < e.labels.length; i++) t.push(e.labels[i].textContent); } catch (x) {}
+          var ids = e.getAttribute('aria-labelledby');
+          if (ids) ids.split(' ').forEach(function (id) { var n = document.getElementById(id); if (n) t.push(n.textContent); });
+          var p = e.closest('label'); if (p) t.push(p.textContent);
+          var g = e.closest('.form-group,.mb-3,.field,.form-field,.p-field,mat-form-field,div');
+          if (g && g.querySelectorAll('input,select,textarea').length <= 1) {
+            var l = g.querySelector('label,.label,legend'); if (l) t.push(l.textContent);
+          }
+          var s = e.previousElementSibling;
+          if (s && s.textContent && s.textContent.length < 60) t.push(s.textContent);
+          return t.join(' ');
+        }
+        function texto(e) {
+          return [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.getAttribute('formcontrolname'),
+                  e.getAttribute('data-testid'), rotulo(e)].join(' ');
+        }
+        function controles() {
+          return lista('input,select,textarea,[role=combobox]').filter(function (e) {
+            return vis(e) && ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].indexOf(e.type) < 0;
+          });
+        }
+        var PAT = {
+          origen: /origen|remit/, destino: /destino/, dni: /dni|documento|\bdoc\b/, apellidos: /apellid/,
+          nombres: /nombre/, celular: /celular|telefono|movil|whatsapp|\bcel\b/, contenido: /contenido|producto|descripcion|mercader/,
+          clave: /clave|\bpin\b|secreto|contrasena/, paquete: /paquete|tamano|medida/, referencia: /referencia|observ|nota|comentario/
+        };
+        var EXC = { nombres: /apellid|agencia|destino|origen|contenido/, dni: /celular|telefono/, celular: /dni/ };
+        function hallar(rol) {
+          var l = controles();
+          for (var i = 0; i < l.length; i++) {
+            var t = norm(texto(l[i]));
+            if (PAT[rol].test(t) && !(EXC[rol] && EXC[rol].test(t))) return l[i];
+          }
+          return null;
+        }
+        function leer(e) {
+          if (!e) return null;
+          if (e.tagName === 'SELECT') return e.selectedIndex >= 0 ? e.options[e.selectedIndex].text.trim() : '';
+          if ('value' in e && e.tagName !== 'DIV') return String(e.value || '');
+          return (e.textContent || '').trim();
+        }
+        function poner(e, v, blur) {
+          var proto = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+          e.focus();
+          Object.getOwnPropertyDescriptor(proto, 'value').set.call(e, v);
+          e.dispatchEvent(new Event('input', {bubbles: true}));
+          e.dispatchEvent(new KeyboardEvent('keyup', {bubbles: true}));
+          e.dispatchEvent(new Event('change', {bubbles: true}));
+          if (blur) e.blur();
+        }
+        function clic(x) {
+          ['mousedown', 'mouseup', 'click'].forEach(function (t) {
+            x.dispatchEvent(new MouseEvent(t, {bubbles: true, cancelable: true, view: window}));
+          });
+        }
+        function coincide(texto, valor) {
+          var a = norm(texto), b = norm(valor);
+          if (a === b) return 2;
+          if (a.indexOf(b) >= 0) return 1;
+          var tk = b.split(' ').filter(Boolean);
+          return tk.length && tk.every(function (k) { return a.indexOf(k) >= 0; }) ? 1 : 0;
+        }
+    """.trimIndent()
+
+    /** Lista los campos y botones visibles de la página actual (no llena nada). */
+    val INSPECCIONAR: String = """
+        (function () {
+          $REG
+          var cs = lista('input,select,textarea,[role=combobox],button,[role=button],[role=radio],a.btn').filter(vis).slice(0, 150).map(function (e) {
+            var o = {
+              tag: e.tagName.toLowerCase(), tipo: e.type || e.getAttribute('role') || '', nombre: e.name || '', id: e.id || '',
+              placeholder: e.placeholder || '', aria: e.getAttribute('aria-label') || '', fcn: e.getAttribute('formcontrolname') || '',
+              rotulo: rotulo(e).replace(/\s+/g, ' ').trim().slice(0, 80),
+              texto: e.tagName === 'INPUT' ? '' : (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+              valor: e.type === 'password' ? '' : String(e.value || '').slice(0, 60),
+              solo_lectura: !!e.readOnly, obligatorio: !!e.required
+            };
+            if (e.tagName === 'SELECT') o.opciones = Array.prototype.slice.call(e.options).slice(0, 40).map(function (x) { return x.text.trim(); });
+            return o;
+          });
+          return {
+            url: location.href, titulo: document.title,
+            titulos: lista('h1,h2,h3,legend').filter(vis).map(function (x) { return x.textContent.trim(); }).slice(0, 20),
+            controles: cs, iframes: document.querySelectorAll('iframe').length,
+            texto: (document.body ? document.body.innerText : '').slice(0, 3000)
+          };
+        })()
+    """.trimIndent()
+
+    /** Llena un campo del formulario según su rol (dni, nombres, destino…). */
+    fun regCampo(rol: String, valor: String, blur: Boolean): String = """
+        (function (rol, v, blur) {
+          $REG
+          var e = hallar(rol);
+          if (!e) return {estado: 'no_campo'};
+          if (e.readOnly) return {estado: 'solo_lectura', leido: leer(e)};
+          if (e.tagName === 'SELECT') {
+            var ops = Array.prototype.slice.call(e.options), mejor = null, pt = 0;
+            ops.forEach(function (o) { var c = coincide(o.text, v); if (c > pt) { pt = c; mejor = o; } });
+            if (!mejor) return {estado: 'sin_opcion', tipo: 'select', opciones: ops.slice(0, 20).map(function (o) { return o.text.trim(); })};
+            e.value = mejor.value;
+            e.dispatchEvent(new Event('input', {bubbles: true}));
+            e.dispatchEvent(new Event('change', {bubbles: true}));
+            return {estado: 'ok', tipo: 'select', leido: leer(e)};
+          }
+          poner(e, v, blur);
+          return {estado: 'ok', tipo: 'texto', leido: leer(e)};
+        })(${JSONObject.quote(rol)}, ${JSONObject.quote(valor)}, $blur)
+    """.trimIndent()
+
+    /** Elige, en la lista desplegable abierta, la opción que coincide con el valor. */
+    fun regElegir(valor: String): String = """
+        (function (v) {
+          $REG
+          var SEL = '[role=option],mat-option,.dropdown-item,.autocomplete-item,.ng-option,.select2-results__option,' +
+                    '.vs__dropdown-option,.p-autocomplete-item,.p-dropdown-item,.suggestion,ul.dropdown-menu li,ul[role=listbox] li';
+          var ops = lista(SEL).filter(vis);
+          var mejor = null, pt = 0;
+          ops.forEach(function (o) { var c = coincide(o.textContent, v); if (c > pt) { pt = c; mejor = o; } });
+          if (!mejor) return {estado: 'sin_opcion', opciones: ops.slice(0, 8).map(function (o) { return o.textContent.trim().slice(0, 80); })};
+          clic(mejor);
+          return {estado: 'elegida', texto: mejor.textContent.trim().slice(0, 100)};
+        })(${JSONObject.quote(valor)})
+    """.trimIndent()
+
+    /** Para tamaños de paquete mostrados como botones/tarjetas en vez de un campo. */
+    fun regPaquete(valor: String): String = """
+        (function (v) {
+          $REG
+          var n = norm(v);
+          var c = lista('button,label,[role=radio],[role=button],li,span,div').filter(function (x) {
+            return vis(x) && norm(x.textContent) === n && !Array.prototype.some.call(x.children, function (h) { return norm(h.textContent) === n; });
+          });
+          if (!c.length) return {estado: 'no_campo'};
+          clic(c[0]);
+          return {estado: 'ok', leido: v};
+        })(${JSONObject.quote(valor)})
+    """.trimIndent()
+
+    /** Lee lo que quedó escrito en cada campo y si el origen aparece en la página. */
+    fun regLeer(origen: String): String = """
+        (function (origen) {
+          $REG
+          var out = {};
+          Object.keys(PAT).forEach(function (r) { var e = hallar(r); out[r] = e ? {valor: leer(e), solo_lectura: !!e.readOnly} : null; });
+          return {campos: out, origen_en_pagina: norm(document.body ? document.body.innerText : '').indexOf(norm(origen)) >= 0, url: location.href};
+        })(${JSONObject.quote(origen)})
+    """.trimIndent()
+
+    /** Pulsa el botón final de registro. Solo se llama en modo real. Sin adivinar: si hay duda, no pulsa. */
+    const val REG_ENVIAR = """
+        (function () {
+          function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+          function vis(e) { return !!e && e.offsetParent !== null && !e.disabled; }
+          var bs = Array.prototype.slice.call(document.querySelectorAll('button,input[type=submit],[role=button],a.btn')).filter(vis).filter(function (b) {
+            var t = norm(b.textContent || b.value);
+            return /registrar|enviar|guardar|crear|generar|finalizar|emitir/.test(t) && !/cancelar|volver|limpiar|buscar|atras|regresar|cerrar/.test(t);
+          });
+          var pref = bs.filter(function (b) { return /registrar/.test(norm(b.textContent || b.value)); });
+          var b = pref.length === 1 ? pref[0] : (bs.length === 1 ? bs[0] : null);
+          if (!b) return {estado: bs.length ? 'ambiguo' : 'sin_boton', botones: bs.map(function (x) { return (x.textContent || x.value || '').trim().slice(0, 40); })};
+          var txt = (b.textContent || b.value || '').trim().slice(0, 40);
+          b.click();
+          return {estado: 'enviado', boton: txt};
+        })()
+    """
+
+    /** Si aparece un diálogo de confirmación tras registrar, lo acepta. Solo en modo real. */
+    const val REG_CONFIRMAR_DIALOGO = """
+        (function () {
+          function norm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+          var ds = Array.prototype.slice.call(document.querySelectorAll('[role=dialog],[role=alertdialog],.modal.show,.swal2-popup,.p-dialog'))
+            .filter(function (d) { return d.offsetParent !== null || d.getClientRects().length > 0; });
+          for (var i = 0; i < ds.length; i++) {
+            var bs = Array.prototype.slice.call(ds[i].querySelectorAll('button')).filter(function (b) { return !b.disabled; });
+            var ok = bs.filter(function (b) { return /^(si|si, .*|aceptar|confirmar|continuar|registrar)$/.test(norm(b.textContent)); })[0];
+            if (ok) { var t = ok.textContent.trim(); ok.click(); return {estado: 'aceptado', boton: t}; }
+          }
+          return {estado: 'sin_dialogo'};
+        })()
+    """
+
+    /** Busca el N° de registro/orden en la página y en las respuestas capturadas. */
+    fun regResultado(dni: String, celular: String): String = """
+        (function (dni, cel) {
+          var t = document.body ? document.body.innerText : '';
+          function valido(n) { return n && n !== dni && n !== cel && /^[0-9]{5,12}${'$'}/.test(n); }
+          var n = null, m, re = /(?:n[°º.]?|numero|nro\.?|orden|guia|registro|codigo)[^0-9]{0,25}([0-9]{5,12})/ig;
+          while ((m = re.exec(t)) !== null) { if (valido(m[1])) { n = m[1]; break; } }
+          function buscar(o, d) {
+            if (!o || d > 6) return null;
+            if (typeof o !== 'object') return null;
+            for (var k in o) {
+              var v = o[k];
+              if (/^(numero_?orden|nro_?orden|numero|orden|guia|codigo_?orden|numero_?registro)${'$'}/i.test(k) && (typeof v === 'string' || typeof v === 'number') && valido(String(v))) return String(v);
+              var r = buscar(v, d + 1); if (r) return r;
+            }
+            return null;
+          }
+          var capt = window.__shalomCapturas || [];
+          for (var i = capt.length - 1; i >= 0 && !n; i--) n = buscar(capt[i], 0);
+          var red = (window.__shalomRed || []).filter(function (x) { return /\/web\/pro\//.test(x.url) && !/login/.test(x.url); })
+            .map(function (x) { return {url: x.url, status: x.status, body: String(x.body).slice(0, 1200)}; });
+          var errs = Array.prototype.slice.call(document.querySelectorAll('[role=alert],.alert-danger,.invalid-feedback,.text-danger,.swal2-popup,.toast-error,.Toastify__toast--error'))
+            .filter(function (x) { return x.offsetParent !== null || x.getClientRects().length > 0; })
+            .map(function (x) { return x.textContent.trim().replace(/\s+/g, ' ').slice(0, 160); }).filter(Boolean).slice(0, 5);
+          return {n_registro: n, exito_texto: /registrad[oa]|exito|correctamente|generad[oa]/i.test(t), errores: errs, red: red, url: location.href, texto: t.slice(0, 1500)};
+        })(${JSONObject.quote(dni)}, ${JSONObject.quote(celular)})
+    """.trimIndent()
+
+    const val REG_LIMPIAR = """
+        (function () { window.__shalomCapturas = []; window.__shalomRed = []; return {ok: true}; })()
     """
 }

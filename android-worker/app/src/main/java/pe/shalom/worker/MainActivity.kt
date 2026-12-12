@@ -48,6 +48,7 @@ class MainActivity : Activity() {
         const val API_DEFECTO = "https://shalom-tracking-api-free.onrender.com"
         const val RASTREO_DEFECTO = "https://shalom.com.pe/rastrea"
         const val LOGIN_DEFECTO = "https://shalom.com.pe/rastrea/login"
+        const val REGISTRO_DEFECTO = "https://pro.shalom.pe/registro"
     }
 
     private lateinit var prefs: SharedPreferences
@@ -93,6 +94,7 @@ class MainActivity : Activity() {
     private fun clave() = pref("clave")
     private fun urlRastreo() = pref("rastreo", RASTREO_DEFECTO)
     private fun urlLogin() = pref("login", LOGIN_DEFECTO)
+    private fun urlRegistro() = pref("registro", REGISTRO_DEFECTO)
     private fun email() = pref("email")
     private fun password() = pref("password")
 
@@ -150,6 +152,7 @@ class MainActivity : Activity() {
         val ePass = campo("Contraseña de Shalom Pro", password(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         val eRastreo = campo("URL de rastreo", urlRastreo(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         val eLogin = campo("URL de login", urlLogin(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        val eRegistro = campo("URL de registro de envíos", urlRegistro(), InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         AlertDialog.Builder(this)
             .setTitle("Ajustes del worker")
             .setView(ScrollView(this).apply { addView(caja) })
@@ -161,6 +164,7 @@ class MainActivity : Activity() {
                     .putString("password", ePass.text.toString())
                     .putString("rastreo", eRastreo.text.toString().trim())
                     .putString("login", eLogin.text.toString().trim())
+                    .putString("registro", eRegistro.text.toString().trim())
                     .apply()
                 iniciar()
             }
@@ -247,6 +251,9 @@ class MainActivity : Activity() {
     }
 
     private suspend fun procesar(api: Api, tarea: JSONObject) {
+        when (tarea.optString("tipo")) {
+            "registro", "inspeccionar" -> { procesarGenerica(api, tarea); return }
+        }
         val id = tarea.getString("id")
         val numero = tarea.getString("numero")
         val codigo = tarea.getString("codigo")
@@ -333,5 +340,187 @@ class MainActivity : Activity() {
         }
         delay(2000) // deja que la página descifre y pinte el resultado
         return evaluar(Scripts.RECOLECTAR).put("busqueda_vista", vista).put("hook_nativo", hookNativo)
+    }
+
+    // ------------------------------------------------------------------ registro de envíos
+    private class Falla(val fase: String, mensaje: String) : Exception(mensaje)
+
+    private var regEnviado = false
+    private var regFase = "inicio"
+    private var regCampos = JSONObject()
+
+    private suspend fun procesarGenerica(api: Api, tarea: JSONObject) {
+        val id = tarea.getString("id")
+        val tipo = tarea.getString("tipo")
+        val limite = tarea.optLong("timeout_s", 120).coerceIn(30, 180) * 1000 - 5000
+        estado(if (tipo == "registro") "✎ Registrando envío …${tarea.optString("dni").takeLast(3)}" else "🔍 Inspeccionando formulario", "#2457D6")
+        regEnviado = false
+        regFase = "inicio"
+        regCampos = JSONObject()
+        val respuesta = JSONObject().put("id", id).put("tipo", tipo)
+        try {
+            val datos = withTimeout(limite) { if (tipo == "registro") registrar(tarea) else inspeccionar(tarea) }
+            respuesta.put("ok", true).put("datos", datos)
+            hechas++
+            ultimo = if (tipo == "registro") "reg …${tarea.optString("dni").takeLast(3)} ✓" else "inspección ✓"
+        } catch (e: Exception) {
+            fallidas++
+            ultimo = "$tipo ✕"
+            val msg = when (e) {
+                is TimeoutCancellationException -> "Tiempo agotado en el teléfono (${limite / 1000} s)"
+                else -> e.message ?: e.javaClass.simpleName
+            }
+            respuesta.put("ok", false).put("error", msg).put(
+                "datos",
+                JSONObject().put("enviado", regEnviado)
+                    .put("fase", if (e is Falla) e.fase else regFase)
+                    .put("campos", regCampos)
+            )
+        }
+        try {
+            withContext(Dispatchers.IO) { api.enviarResultado(respuesta) }
+        } catch (e: Exception) {
+            estado("✕ No se pudo entregar el resultado: ${e.message}", "#C0262D")
+            delay(3000)
+        }
+    }
+
+    /** Abre la página y, si pide iniciar sesión, entra con la cuenta guardada. */
+    private suspend fun abrirConSesion(url: String) {
+        cargar(url)
+        delay(3000)
+        if (pideLogin()) {
+            if (!iniciarSesion()) throw Falla("sesion", "Shalom Pro pide iniciar sesión y no se pudo (revisa correo y contraseña)")
+            ultimoLogin = System.currentTimeMillis()
+            cargar(url)
+            delay(3000)
+            if (pideLogin()) throw Falla("sesion", "Sigue pidiendo iniciar sesión")
+        }
+    }
+
+    private suspend fun inspeccionar(t: JSONObject): JSONObject {
+        regFase = "abrir"
+        abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
+        delay(1500)
+        return evaluar(Scripts.INSPECCIONAR)
+    }
+
+    private fun norm(s: String): String =
+        java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("\\s+"), " ").trim()
+
+    private fun parecido(a: String, b: String): Boolean {
+        val x = norm(a)
+        val y = norm(b)
+        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x) ||
+            y.split(" ").filter { it.isNotBlank() }.all { x.contains(it) })
+    }
+
+    /** Llena un campo; para listas desplegables elige la opción. Devuelve el texto leído. */
+    private suspend fun llenar(rol: String, valor: String, lista: Boolean, obligatorioLista: Boolean): JSONObject {
+        var r = evaluar(Scripts.regCampo(rol, valor, !lista))
+        val est = r.optString("estado")
+        if (est == "ok" && lista && r.optString("tipo") == "texto") {
+            delay(1200)
+            val o = evaluar(Scripts.regElegir(valor))
+            if (o.optString("estado") == "elegida") {
+                delay(600)
+                r.put("elegida", o.optString("texto"))
+            } else if (obligatorioLista) {
+                throw Falla("llenado", "No apareció «$valor» en la lista de ${rol}. Opciones vistas: ${o.optJSONArray("opciones")}")
+            }
+        }
+        if (est == "sin_opcion") throw Falla("llenado", "No hay una opción «$valor» en el campo $rol")
+        return r
+    }
+
+    private suspend fun registrar(t: JSONObject): JSONObject {
+        val confirmar = t.optBoolean("confirmar", false)
+        val origen = t.getString("origen")
+        val dni = t.getString("dni")
+        val celular = t.getString("celular")
+        val esperado = mapOf(
+            "dni" to dni, "nombres" to t.getString("nombres"), "apellidos" to t.getString("apellidos"),
+            "celular" to celular, "destino" to t.getString("destino"), "contenido" to t.getString("contenido"),
+            "clave" to t.getString("clave")
+        )
+        regFase = "abrir"
+        abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
+        evaluar(Scripts.REG_LIMPIAR)
+
+        // 1) Origen y destino (listas con catálogo)
+        regFase = "llenado"
+        val rOrigen = llenar("origen", origen, lista = true, obligatorioLista = true)
+        if (rOrigen.optString("estado") != "no_campo") regCampos.put("origen", rOrigen)
+        regCampos.put("destino", llenar("destino", esperado.getValue("destino"), lista = true, obligatorioLista = true))
+
+        // 2) DNI: Shalom puede autocompletar el contacto
+        regCampos.put("dni", llenar("dni", dni, lista = true, obligatorioLista = false))
+        delay(2200)
+
+        // 3) Datos del destinatario (si el contacto es de solo lectura y no coincide, se detiene)
+        for (rol in listOf("nombres", "apellidos", "celular")) {
+            val r = llenar(rol, esperado.getValue(rol), lista = false, obligatorioLista = false)
+            if (r.optString("estado") == "solo_lectura" && !parecido(r.optString("leido"), esperado.getValue(rol)))
+                throw Falla("llenado", "El DNI ya existe con otro $rol: «${r.optString("leido")}» (no coincide con «${esperado.getValue(rol)}»). Revisa el contacto.")
+            regCampos.put(rol, r)
+        }
+
+        // 4) Contenido, paquete, clave, referencia
+        regCampos.put("contenido", llenar("contenido", esperado.getValue("contenido"), lista = true, obligatorioLista = false))
+        val paquete = t.optString("paquete", "XXS").ifBlank { "XXS" }
+        var rp = evaluar(Scripts.regCampo("paquete", paquete, false))
+        if (rp.optString("estado") == "no_campo") rp = evaluar(Scripts.regPaquete(paquete))
+        regCampos.put("paquete", rp)
+        regCampos.put("clave", llenar("clave", esperado.getValue("clave"), lista = false, obligatorioLista = false))
+        val ref = t.optString("referencia")
+        if (ref.isNotBlank() && ref != "null") regCampos.put("referencia", evaluar(Scripts.regCampo("referencia", ref, true)))
+        delay(800)
+
+        // 5) Verificación: lo escrito debe ser lo pedido
+        val leido = evaluar(Scripts.regLeer(origen))
+        val campos = leido.optJSONObject("campos") ?: JSONObject()
+        val faltan = mutableListOf<String>()
+        for ((rol, valor) in esperado) {
+            val c = campos.optJSONObject(rol)
+            if (c == null) { faltan.add("$rol (no encontré el campo)"); continue }
+            val v = c.optString("valor")
+            val ok = if (rol == "clave" || rol == "dni" || rol == "celular") v.trim() == valor else parecido(v, valor)
+            if (!ok) faltan.add("$rol: leí «$v» y esperaba «$valor»")
+        }
+        val rOr = campos.optJSONObject("origen")
+        val origenOk = if (rOr != null) parecido(rOr.optString("valor"), origen) else leido.optBoolean("origen_en_pagina")
+        if (!origenOk) faltan.add("origen: no pude confirmar «$origen» en el formulario")
+        regCampos.put("lectura", campos)
+        if (faltan.isNotEmpty()) throw Falla("verificacion", "El formulario no quedó como se pidió → " + faltan.joinToString("; "))
+
+        val datos = JSONObject().put("fase", "llenado").put("enviado", false).put("campos", regCampos).put("url", leido.optString("url"))
+        if (!confirmar) return datos        // MODO PRUEBA: nunca se pulsa el botón final
+
+        // 6) MODO REAL: pulsar el botón final y esperar la confirmación
+        regFase = "envio"
+        val e = evaluar(Scripts.REG_ENVIAR)
+        if (e.optString("estado") != "enviado")
+            throw Falla("envio", "No pulsé el botón final (${e.optString("estado")}): ${e.optJSONArray("botones")}. Nada se envió.")
+        regEnviado = true
+        datos.put("enviado", true).put("fase", "enviado").put("boton", e.optString("boton"))
+        var res = JSONObject()
+        var dialogoAceptado = false
+        for (i in 0 until 30) {
+            delay(1000)
+            if (!dialogoAceptado) {
+                val d = evaluar(Scripts.REG_CONFIRMAR_DIALOGO)
+                if (d.optString("estado") == "aceptado") { dialogoAceptado = true; datos.put("dialogo", d.optString("boton")); continue }
+            }
+            res = evaluar(Scripts.regResultado(dni, celular))
+            if (res.optString("n_registro").isNotBlank() && res.optString("n_registro") != "null") break
+            if ((res.optJSONArray("errores")?.length() ?: 0) > 0 && i > 2) break
+        }
+        datos.put("respuesta", res)
+        val n = res.optString("n_registro")
+        if (n.isNotBlank() && n != "null") return datos.put("n_registro", n)
+        val errs = res.optJSONArray("errores")
+        if (errs != null && errs.length() > 0) throw Falla("envio", "Shalom mostró un aviso tras enviar: ${errs.optString(0)}")
+        return datos   // se envió pero sin número legible → el servidor lo marca como "incierto"
     }
 }

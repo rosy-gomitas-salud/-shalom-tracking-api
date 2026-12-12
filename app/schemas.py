@@ -84,6 +84,7 @@ class DebugConexionResponse(BaseModel):
 
 class ResultadoWorker(BaseModel):
     id: str = Field(..., max_length=64)
+    tipo: str | None = Field(None, max_length=20)
     ok: bool
     datos: dict[str, Any] | None = None
     error: str | None = Field(None, max_length=2000)

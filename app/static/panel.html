@@ -287,6 +287,7 @@ nav button:hover{background:var(--surface-2)}
     <button data-tab="diagnostico"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span>Diagnóstico</span></button>
     <button data-tab="rastreo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></span><span>Rastreo individual</span></button>
     <button data-tab="masivo"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="5" rx="1"/><rect x="4" y="10" width="16" height="5" rx="1"/><rect x="4" y="16" width="16" height="5" rx="1"/></svg></span><span>Rastreo masivo</span></button>
+    <button data-tab="registro"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/></svg></span><span>Registrar envíos</span></button>
     <button data-tab="historial"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/></svg></span><span>Historial</span></button>
     <div class="navgroup">Administración</div>
     <button data-tab="ajustes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="8" cy="7" r="2.5" fill="var(--side)"/><circle cx="16" cy="17" r="2.5" fill="var(--side)"/></svg></span><span>Ajustes</span></button>
@@ -410,6 +411,60 @@ X-API-Key: TU_API_KEY</pre></div>
 </section>
 
 <!-- HISTORIAL -->
+<section id="registro">
+  <div class="card">
+    <h2>Registrar envíos</h2>
+    <p class="sub">El teléfono worker llena el formulario de Shalom Pro por ti, uno a uno y con pausa entre cada envío. Registrar no tiene costo (todo es pago contra entrega). Empieza siempre en <b>modo prueba</b>: llena el formulario pero NO lo envía.</p>
+    <div id="regModo" style="margin:8px 0 12px"></div>
+    <label for="regOrigen">Agencia de origen de hoy</label>
+    <input id="regOrigen" list="regAgencias" autocomplete="off" placeholder="Escribe para buscar (ej. AAHH SANTA ROSA PIURA)">
+    <datalist id="regAgencias"></datalist>
+    <div class="row" style="margin:8px 0 14px">
+      <button class="btn" id="regFijar">Fijar origen de hoy</button>
+      <span id="regOrigenActual" class="sub" style="align-self:center;margin:0"></span>
+    </div>
+    <label for="regDatos">Envíos (una línea por envío, columnas desde Excel)</label>
+    <textarea id="regDatos" rows="7" autocomplete="off" placeholder="DNI&#9;Nombres&#9;Apellidos&#9;Celular&#9;Destino&#9;Contenido&#9;Clave&#9;Paquete (opcional)" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
+    <p class="sub" style="margin:6px 0 10px">Orden de columnas: DNI · Nombres · Apellidos · Celular · Destino · Contenido · Clave (4 dígitos) · Paquete (por defecto XXS). Separadas por tabulación, «;» o «|».</p>
+    <label for="regModoSel">Modo</label>
+    <select id="regModoSel" style="width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);margin-bottom:10px">
+      <option value="prueba">Prueba: llena el formulario, no lo envía (recomendado)</option>
+      <option value="real">Real: registra de verdad en Shalom</option>
+    </select>
+    <label id="regConfirmaBox" style="display:none;gap:8px;align-items:center;margin:0 0 10px;font-weight:500;color:var(--text)"><input id="regConfirma" type="checkbox" style="width:auto;flex:none"> Confirmo que estos envíos son míos y quiero registrarlos de verdad.</label>
+    <div class="row">
+      <button class="btn" id="regRevisar">Revisar lista</button>
+      <button class="btn primary" id="regIniciar" disabled>Iniciar</button>
+    </div>
+    <p class="sub" id="regAviso" role="status" style="margin:10px 0 0">Pega la lista y toca «Revisar lista».</p>
+  </div>
+  <div class="card" id="regPanel" style="display:none">
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div><h2 id="regTitulo">Registro</h2><p class="sub" id="regSub" style="margin:0"></p></div>
+      <span id="regEstado"></span>
+    </div>
+    <div class="bar" style="margin:12px 0"><i id="regBarra"></i></div>
+    <div class="kpis" id="regKpis" style="margin-bottom:10px"></div>
+    <div id="regMotivo"></div>
+    <div class="row" style="margin:10px 0">
+      <button class="btn" id="regPausa">Pausar</button>
+      <button class="btn primary" id="regReanudar">Reanudar</button>
+      <button class="btn" id="regCancelar">Cancelar</button>
+      <button class="btn" id="regCsv">Exportar CSV (Excel)</button>
+      <button class="btn" id="regNuevo">Nuevo</button>
+    </div>
+    <div id="regTabla" class="tablewrap"></div>
+  </div>
+  <div class="card">
+    <h2>Inspeccionar formulario</h2>
+    <p class="sub">El teléfono abre pro.shalom.pe/registro y lista los campos que ve (sin llenar nada). Sirve para ajustar el llenado automático al formulario real. Copia el resultado y envíaselo a Claude.</p>
+    <div class="row">
+      <button class="btn" id="regInspeccionar">Inspeccionar formulario</button>
+      <button class="btn" id="regCopiarForm">Copiar resultado</button>
+    </div>
+    <pre id="regForm" style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono);margin:10px 0 0;max-height:320px;overflow:auto"></pre>
+  </div>
+</section>
 <section id="historial">
   <div class="pagehead"><p class="eyebrow">Actividad</p><h2>Historial de consultas</h2><p>Revisa los eventos del servidor y las peticiones realizadas durante esta sesión.</p></div>
   <div class="card">
@@ -870,6 +925,168 @@ $("#masivoPermiso").onchange = masivoBotones;
 $("#masivoDatos").oninput = ()=>{ M.filas=[]; masivoBotones(); };
 if(store.get("loteId")){ M.lote = {id: store.get("loteId")}; masivoSeguir(); }
 masivoRender();
+
+/* ---------- registrar envíos (teléfono worker) ---------- */
+const R = { filas: [], job: null, timer: null, cfg: null };
+const REG_ACTIVO = ["en_cola","procesando","esperando","pausado"];
+function regAviso(t){ $("#regAviso").textContent = t; }
+async function regConfig(){
+  const r = await api("/api/v1/registro/config",{silencioso:true});
+  if(!r.ok) return;
+  R.cfg = r.data;
+  $("#regOrigenActual").textContent = r.data.origen ? "Origen de hoy: "+r.data.origen : "Aún no eligieron el origen de hoy.";
+  if(r.data.origen && !$("#regOrigen").value) $("#regOrigen").value = r.data.origen;
+  $("#regModo").innerHTML = r.data.registro_real_habilitado
+    ? pill("warn","Registro real habilitado en el servidor") + ' <span class="sub">Úsalo solo después de probar en modo prueba.</span>'
+    : pill("ok","Solo modo prueba (REGISTRO_REAL desactivado en Render)");
+  $("#regModoSel").querySelector('[value="real"]').disabled = !r.data.registro_real_habilitado;
+  regBotones();
+}
+let regBuscaT;
+$("#regOrigen").addEventListener("input",()=>{
+  clearTimeout(regBuscaT);
+  regBuscaT = setTimeout(async()=>{
+    const q = $("#regOrigen").value.trim(); if(q.length<2) return;
+    const r = await api("/api/v1/agencias?limite=15&buscar="+encodeURIComponent(q),{silencioso:true});
+    if(r.ok) $("#regAgencias").innerHTML = (r.data.agencias||[]).map(a=>`<option value="${esc(a.nombre)}">`).join("");
+  },250);
+});
+async function regFijar(){
+  const v = $("#regOrigen").value.trim(); if(!v){ toast("Escribe la agencia de origen"); return; }
+  const r = await api("/api/v1/origen",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({origen:v})});
+  if(r.ok){ $("#regOrigen").value = r.data.origen; toast("Origen fijado"); regConfig(); }
+  else toast(r.data?.detail || r.data?.error || "No se pudo fijar el origen");
+}
+function regParsear(){
+  const lineas = $("#regDatos").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+  const filas = [], invalidas = [];
+  lineas.forEach((l,n)=>{
+    if(/^dni\b/i.test(l) && n===0) return;           // encabezado
+    const c = l.split(/\t|;|\|/).map(x=>x.trim());
+    const [dni,nombres,apellidos,celular,destino,contenido,clave,paquete] = c;
+    const ok = /^\d{8}$/.test(dni||"") && nombres && apellidos && /^\d{9}$/.test(celular||"") && destino && contenido && /^\d{4}$/.test(clave||"");
+    if(!ok){ invalidas.push(n+1); return; }
+    filas.push({dni,nombres,apellidos,celular,destino,contenido,clave,paquete:(paquete||"XXS")});
+  });
+  return {filas, invalidas};
+}
+function regBotones(){
+  const activo = R.job && REG_ACTIVO.includes(R.job.estado);
+  const real = $("#regModoSel").value==="real";
+  $("#regConfirmaBox").style.display = real? "flex" : "none";
+  $("#regIniciar").disabled = !R.filas.length || activo || (real && !$("#regConfirma").checked) || !(R.cfg && R.cfg.origen);
+  $("#regRevisar").disabled = !!activo;
+}
+async function regRevisar(){
+  const {filas, invalidas} = regParsear();
+  R.filas = [];
+  if(!filas.length){ regAviso(invalidas.length? `No hay líneas válidas. Revisa las líneas: ${invalidas.join(", ")} (DNI 8 dígitos, celular 9, clave 4).` : "Pega al menos un envío."); regBotones(); return; }
+  const r = await api("/api/v1/registros/validar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({registros:filas,modo:"prueba"}),timeout:30000});
+  if(!r.ok){ regAviso("No se pudo revisar: "+(r.data?.detail||r.data?.error||r.error||("HTTP "+r.status))); regBotones(); return; }
+  const p = r.data.problemas||[];
+  if(p.length){
+    regAviso(p.slice(0,6).map(x=>`Línea ${x.posicion+1}: ${x.campo} «${x.valor}» no está en el catálogo${x.sugerencias?.length? " (¿"+x.sugerencias.slice(0,3).join(" / ")+"?)":""}`).join(" · "));
+    regBotones(); return;
+  }
+  R.filas = filas;
+  regAviso(`${filas.length} envío(s) listos${invalidas.length? ` · se omitirán las líneas ${invalidas.join(", ")}`:""}${R.cfg&&R.cfg.origen? "":" · falta fijar el origen de hoy"}. Aún no se llenó nada.`);
+  regBotones();
+}
+async function regIniciar(){
+  const modo = $("#regModoSel").value;
+  if(modo==="real" && !confirm(`Se registrarán ${R.filas.length} envío(s) DE VERDAD en Shalom Pro. ¿Continuar?`)) return;
+  $("#regIniciar").disabled = true;
+  const r = await api("/api/v1/registros",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({registros:R.filas,modo}),timeout:30000});
+  if(!r.ok){
+    const d = r.data||{};
+    regAviso("No se pudo iniciar: "+(d.detail && typeof d.detail==="string"? d.detail : d.error || r.error || ("HTTP "+r.status)));
+    regBotones(); return;
+  }
+  R.job = r.data; R.filas = []; store.set("regJobId", r.data.id);
+  regAviso((r.data.duplicados||[]).length? `${r.data.duplicados.length} envío(s) omitidos por estar ya registrados hoy.` : "Iniciado. Puedes cerrar el panel: sigue en el servidor.");
+  regRender(); regSeguir();
+}
+function regSeguir(){
+  clearTimeout(R.timer);
+  const tick = async()=>{
+    if(!R.job) return;
+    const r = await api(`/api/v1/registros/${R.job.id}`,{timeout:20000,silencioso:true});
+    if(r.ok){ R.job = r.data; regRender(); }
+    else if(r.status===404){ regAviso("Ese trabajo ya no está en el servidor (Render se reinició)."); R.job=null; store.set("regJobId",""); regRender(); return; }
+    if(R.job && REG_ACTIVO.includes(R.job.estado)) R.timer = setTimeout(tick, R.job.estado==="pausado"? 15000 : 4000);
+  };
+  tick();
+}
+async function regAccion(a){
+  if(!R.job) return;
+  if(a==="cancelar" && !confirm("¿Cancelar? Los envíos pendientes no se registrarán.")) return;
+  const r = await api(`/api/v1/registros/${R.job.id}/${a}`,{method:"POST"});
+  if(r.ok){ R.job = r.data; regRender(); regSeguir(); } else toast("No se pudo: "+(r.data?.detail||r.status));
+}
+async function regCsv(){
+  if(!R.job) return;
+  try{
+    const headers = {}; const key = store.get("apiKey"); if(key) headers["X-API-Key"]=key;
+    const r = await fetch(`/api/v1/registros/${R.job.id}/csv`,{headers});
+    if(!r.ok) throw new Error("HTTP "+r.status);
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement("a"); a.href=url; a.download=`registros-${R.job.id}.csv`; a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }catch(e){ toast("No se pudo exportar: "+e.message); }
+}
+function regRender(){
+  regBotones();
+  const J = R.job, panel = $("#regPanel");
+  if(!J || !J.items){ panel.style.display="none"; return; }
+  panel.style.display="block";
+  const et = {en_cola:["info","En cola"],procesando:["info","Procesando"],esperando:["warn","Esperando"],pausado:["warn","Pausado"],terminado:["ok","Terminado"],cancelado:["bad","Cancelado"]};
+  const [cls,txt] = et[J.estado]||["",J.estado];
+  $("#regEstado").innerHTML = pill(cls,txt);
+  $("#regTitulo").textContent = `${J.modo==="real"? "Registro real":"Prueba"} · ${J.id}`;
+  $("#regSub").textContent = `Origen: ${J.origen} · ${J.hechos}/${J.total} procesados`;
+  $("#regBarra").style.width = (J.total? J.hechos/J.total*100 : 0)+"%";
+  const k = J.modo==="real"? [["Registrados",J.registrados],["Inciertos",J.inciertos],["Errores",J.errores],["Pendientes",J.pendientes]]
+                           : [["Probados",J.probados],["Errores",J.errores],["Pendientes",J.pendientes],["Total",J.total]];
+  $("#regKpis").innerHTML = k.map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
+  const avisos = [];
+  if(J.motivo) avisos.push({nivel:J.estado==="pausado"?"aviso":"info", titulo:J.estado==="pausado"?"En pausa":"Esperando", detalle:J.motivo, mejora:J.estado==="pausado"?"Corrige la causa y toca Reanudar.":""});
+  if(J.inciertos) avisos.push({nivel:"critico", titulo:`${J.inciertos} envío(s) inciertos`, detalle:"Pudieron registrarse o no. No se reintentan solos para no duplicarlos.", mejora:"Búscalos en Shalom Pro (por DNI del destinatario) antes de repetirlos."});
+  $("#regMotivo").innerHTML = avisos.length? renderHallazgos(avisos) : "";
+  const activo = REG_ACTIVO.includes(J.estado);
+  $("#regPausa").style.display = ["procesando","en_cola","esperando"].includes(J.estado)? "" : "none";
+  $("#regReanudar").style.display = J.estado==="pausado"? "" : "none";
+  $("#regCancelar").style.display = activo? "" : "none";
+  $("#regNuevo").style.display = activo? "none" : "";
+  const pr = {pendiente:["","Pendiente"],procesando:["info","Llenando"],probado:["ok","Probado"],registrado:["ok","Registrado"],incierto:["bad","Incierto"],error:["bad","Error"]};
+  $("#regTabla").innerHTML = `<table><tr><th>DNI</th><th>Destinatario</th><th>Destino</th><th>Estado</th><th>N° registro</th><th>Observación</th></tr>${
+    J.items.map(x=>{ const [c,t]=pr[x.estado]||["",x.estado];
+      return `<tr><td>${esc(x.dni)}</td><td>${esc(x.nombres+" "+x.apellidos)}</td><td>${esc(x.destino)}</td><td>${pill(c,t)}</td><td>${esc(x.n_registro||"—")}</td><td>${esc(x.error||"")}</td></tr>`; }).join("")}</table>`;
+}
+async function regInspeccionar(){
+  const out = $("#regForm"); out.textContent = "Pidiéndole al teléfono que abra el formulario… (puede tardar hasta 2 min)";
+  const r = await api("/api/v1/registros/inspeccionar",{timeout:150000});
+  if(!r.ok){ out.textContent = "No se pudo: "+(r.data?.detail||r.data?.error||r.error||("HTTP "+r.status)); return; }
+  out.textContent = JSON.stringify(r.data,null,2);
+}
+async function regCopiarForm(){
+  const t = $("#regForm").textContent; if(!t){ toast("Primero inspecciona el formulario"); return; }
+  try{ await navigator.clipboard.writeText(t); toast("Copiado"); }catch{ toast("No se pudo copiar"); }
+}
+$("#regFijar").onclick = regFijar;
+$("#regRevisar").onclick = regRevisar;
+$("#regIniciar").onclick = regIniciar;
+$("#regPausa").onclick = ()=>regAccion("pausar");
+$("#regReanudar").onclick = ()=>regAccion("reanudar");
+$("#regCancelar").onclick = ()=>regAccion("cancelar");
+$("#regCsv").onclick = regCsv;
+$("#regNuevo").onclick = ()=>{ R.job=null; store.set("regJobId",""); clearTimeout(R.timer); regRender(); $("#regDatos").focus(); };
+$("#regInspeccionar").onclick = regInspeccionar;
+$("#regCopiarForm").onclick = regCopiarForm;
+$("#regModoSel").onchange = regBotones;
+$("#regConfirma").onchange = regBotones;
+$("#regDatos").oninput = ()=>{ R.filas=[]; regBotones(); };
+if(store.get("regJobId")){ R.job = {id: store.get("regJobId")}; regSeguir(); }
+regConfig(); regRender();
 
 /* ---------- historial ---------- */
 function renderEventos(){
