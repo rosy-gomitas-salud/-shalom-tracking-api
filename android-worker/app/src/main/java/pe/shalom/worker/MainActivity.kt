@@ -401,7 +401,7 @@ class MainActivity : Activity() {
     private suspend fun inspeccionar(t: JSONObject): JSONObject {
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
-        delay(1500)
+        delay(4000)
         return evaluar(Scripts.INSPECCIONAR)
     }
 

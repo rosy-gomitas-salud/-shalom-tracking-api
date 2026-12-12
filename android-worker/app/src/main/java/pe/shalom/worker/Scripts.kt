@@ -259,6 +259,7 @@ object Scripts {
             url: location.href, titulo: document.title,
             titulos: lista('h1,h2,h3,legend').filter(vis).map(function (x) { return x.textContent.trim(); }).slice(0, 20),
             controles: cs, iframes: document.querySelectorAll('iframe').length,
+            enlaces: lista('a[href]').filter(vis).slice(0, 80).map(function (a) { return {texto: (a.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50), href: a.getAttribute('href')}; }),
             texto: (document.body ? document.body.innerText : '').slice(0, 3000)
           };
         })()

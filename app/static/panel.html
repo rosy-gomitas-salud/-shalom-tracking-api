@@ -458,6 +458,8 @@ X-API-Key: TU_API_KEY</pre></div>
   <div class="card">
     <h2>Inspeccionar formulario</h2>
     <p class="sub">El teléfono abre pro.shalom.pe/registro y lista los campos que ve (sin llenar nada). Sirve para ajustar el llenado automático al formulario real. Copia el resultado y envíaselo a Claude.</p>
+    <label for="regUrl">Dirección a inspeccionar (opcional)</label>
+    <input id="regUrl" placeholder="https://pro.shalom.pe/  (vacío = la URL de registro)">
     <div class="row">
       <button class="btn" id="regInspeccionar">Inspeccionar formulario</button>
       <button class="btn" id="regCopiarForm">Copiar resultado</button>
@@ -1064,7 +1066,8 @@ function regRender(){
 }
 async function regInspeccionar(){
   const out = $("#regForm"); out.textContent = "Pidiéndole al teléfono que abra el formulario… (puede tardar hasta 2 min)";
-  const r = await api("/api/v1/registros/inspeccionar",{timeout:150000});
+  const u = $("#regUrl").value.trim();
+  const r = await api("/api/v1/registros/inspeccionar"+(u? "?url="+encodeURIComponent(u) : ""),{timeout:150000});
   if(!r.ok){ out.textContent = "No se pudo: "+(r.data?.detail||r.data?.error||r.error||("HTTP "+r.status)); return; }
   out.textContent = JSON.stringify(r.data,null,2);
 }

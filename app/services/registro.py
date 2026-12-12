@@ -231,11 +231,11 @@ class GestorRegistros:
         return "﻿" + buf.getvalue()
 
     # ---------------------------------------------------------- inspección
-    async def inspeccionar(self) -> dict[str, Any]:
+    async def inspeccionar(self, url: str | None = None) -> dict[str, Any]:
         if not self.hub.online():
             raise ConnectionError("El teléfono worker no está conectado.")
         r = await self.hub.ejecutar_tarea(
-            {"tipo": "inspeccionar", "url_registro": settings.registro_url},
+            {"tipo": "inspeccionar", "url_registro": url or settings.registro_url},
             settings.registro_timeout_s)
         self.ultimo_formulario = {"ok": r.get("ok"), "error": r.get("error"),
                                   "datos": r.get("datos"), "recibido": int(time.time())}
