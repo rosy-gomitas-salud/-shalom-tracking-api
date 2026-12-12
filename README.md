@@ -74,3 +74,17 @@ Notas del plan gratuito: el servicio se duerme tras ~15 min sin tráfico (la pri
 | `BLOQUEAR_CSS` | `true` | Bloquear CSS en el navegador (pon `false` si el formulario no aparece) |
 | `INCLUIR_DATOS_CRUDOS` | `false` | Devuelve la respuesta original para depurar |
 | `API_KEY` | vacío | Clave propia para proteger la API |
+
+## Llaves por aplicación (Shopify, otras webs)
+
+Define en Render la variable `API_KEYS` (entradas separadas por `;`):
+
+```
+shopify:CLAVE_LARGA_1:rastreo:60;tienda2:CLAVE_LARGA_2:rastreo,registro:30
+```
+
+Formato `nombre:clave:permisos[:límite por minuto]`. Permisos: `rastreo`, `registro`, `admin`.
+`API_KEY` sigue siendo la llave maestra (todos los permisos, sin límite). Genera claves en el panel
+(Ajustes → «Generar clave nueva») o con `GET /api/v1/claves/nueva`. Cada llave se envía en el
+encabezado `X-API-Key` o `Authorization: Bearer …`. Sin llaves configuradas, la API queda abierta.
+Para integraciones simples: `GET /api/v1/rastreo?numero_orden=…&codigo=…`.

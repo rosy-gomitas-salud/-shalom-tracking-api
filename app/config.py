@@ -135,6 +135,7 @@ class Settings:
     cache_max: int = _int("CACHE_MAX", 500)
 
     # --- API propia ---
+    api_keys: str = _str("API_KEYS", "")  # llaves por aplicación: nombre:clave:permisos[:limite]
     api_key: str = _str("API_KEY", "")  # opcional: protege tu API con tu propia clave
     cors_origins: list[str] = field(default_factory=lambda: _lista("CORS_ORIGINS", "*"))
     incluir_datos_crudos: bool = _bool("INCLUIR_DATOS_CRUDOS", False)

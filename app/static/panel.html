@@ -497,6 +497,15 @@ X-API-Key: TU_API_KEY</pre></div>
     </div>
   </div>
   <div class="card">
+    <h2>Llaves por aplicación</h2>
+    <p class="sub">Una llave distinta para cada web o tienda (Shopify, etc.), con permisos y límite por minuto. Se definen en la variable <code>API_KEYS</code> de Render: <code>nombre:clave:permisos:límite</code>, separadas por «;». Permisos: rastreo, registro, admin.</p>
+    <div class="btns">
+      <button class="btn" id="btnVerClaves">Ver llaves y uso</button>
+      <button class="btn" id="btnNuevaClave">Generar clave nueva</button>
+    </div>
+    <pre id="claveOut" style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono);margin:10px 0 0;max-height:260px;overflow:auto"></pre>
+  </div>
+  <div class="card">
     <h2>Variables útiles en Render</h2>
     <p class="sub">Environment → Edit. Se aplican tras el redeploy automático.</p>
     <div class="rows">
@@ -1116,6 +1125,8 @@ $("#btnNavegador").onclick=()=>diagnostico(true);
 $("#btnInforme").onclick=copiarInforme;
 $("#btnRastrear").onclick=rastrear;
 $("#btnRefrescar").onclick=cargarEstado;
+$("#btnVerClaves").onclick=async()=>{ const r=await api("/api/v1/claves"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
+$("#btnNuevaClave").onclick=async()=>{ const r=await api("/api/v1/claves/nueva"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
 $("#btnKey").onclick=()=>{ store.set("apiKey",$("#key").value.trim()); toast("Clave guardada"); cargarEstado(); };
 $("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
 

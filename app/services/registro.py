@@ -142,7 +142,7 @@ class GestorRegistros:
                 "El registro real está desactivado en el servidor (REGISTRO_REAL). "
                 "Usa el modo prueba o actívalo en Render."
             )
-        if req.modo == "real" and not settings.api_key:
+        if req.modo == "real" and not (settings.api_key or settings.api_keys):
             raise PermissionError(
                 "Para registrar de verdad configura primero API_KEY en Render y ponla en Ajustes del panel: "
                 "así nadie más puede crear registros con tu cuenta.")
