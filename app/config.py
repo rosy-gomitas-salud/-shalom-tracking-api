@@ -58,10 +58,23 @@ class Settings:
     # se usa si NAVEGADOR_SERVIDOR=true.
     navegador_servidor: bool = _bool("NAVEGADOR_SERVIDOR", False)
 
+    # --- Ritmo con Shalom (consultar poco y con calma) ---
+    intervalo_min_s: int = _int("INTERVALO_MIN_S", 20)       # hueco entre consultas reales
+    tope_hora: int = _int("TOPE_HORA", 60)                    # 0 = sin tope
+    tope_dia: int = _int("TOPE_DIA", 400)                     # 0 = sin tope
+    enfriamiento_base_s: int = _int("ENFRIAMIENTO_BASE_S", 300)
+    enfriamiento_max_s: int = _int("ENFRIAMIENTO_MAX_S", 7200)
+    # Caché según estado: lo entregado no cambia; lo demás cambia poco
+    cache_entregado_s: int = _int("CACHE_ENTREGADO_S", 86400)
+    cache_ttl_min_s: int = _int("CACHE_TTL_MIN_S", 1800)
+
     # --- Rastreo masivo ---
     lote_max_items: int = _int("LOTE_MAX_ITEMS", 200)
     lote_pausa_s: float = float(_str("LOTE_PAUSA_S", "2"))
     lote_max_guardados: int = _int("LOTE_MAX_GUARDADOS", 10)
+    lote_max_rondas: int = _int("LOTE_MAX_RONDAS", 12)
+    lote_espera_max_s: int = _int("LOTE_ESPERA_MAX_S", 7200)      # más que esto: pausa manual
+    lote_espera_telefono_s: int = _int("LOTE_ESPERA_TELEFONO_S", 600)
 
     # --- Estrategia de conexión: auto | http | worker | navegador ---
     modo_conexion: str = _str("MODO_CONEXION", "auto").lower()
@@ -108,7 +121,7 @@ class Settings:
     )
 
     # --- Caché ---
-    cache_ttl_segundos: int = _int("CACHE_TTL_SEGUNDOS", 600)
+    cache_ttl_segundos: int = _int("CACHE_TTL_SEGUNDOS", 1800)
     cache_max: int = _int("CACHE_MAX", 500)
 
     # --- API propia ---

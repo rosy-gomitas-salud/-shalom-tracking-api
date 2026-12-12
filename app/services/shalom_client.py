@@ -25,6 +25,7 @@ from cachetools import TTLCache
 from curl_cffi.requests import AsyncSession
 
 from app.config import settings
+from app.services.regulador import Enfriamiento, Regulador
 from app.services.worker import WorkerHub
 
 log = logging.getLogger("shalom")
@@ -48,6 +49,17 @@ class EnvioNoEncontrado(ShalomError):
 
 class BloqueoDetectado(ShalomError):
     status_code = 503
+
+
+class EnfriamientoShalom(ShalomError):
+    """Consulta aplazada para no saturar a Shalom (tope o enfriamiento)."""
+
+    status_code = 429
+
+    def __init__(self, mensaje: str, espera_s: int, tipo: str = "enfriamiento"):
+        super().__init__(mensaje, detalle={"espera_s": espera_s, "tipo": tipo})
+        self.espera_s = espera_s
+        self.tipo = tipo
 
 
 class _NecesitaNavegador(Exception):
@@ -489,7 +501,7 @@ def parse_texto(texto: str) -> dict[str, Any]:
 # --------------------------------------------------------------------------- cliente
 class ShalomClient:
     def __init__(self) -> None:
-        self._cache: TTLCache = TTLCache(maxsize=settings.cache_max, ttl=settings.cache_ttl_segundos)
+        self._cache: TTLCache = TTLCache(maxsize=settings.cache_max, ttl=max(settings.cache_entregado_s, settings.cache_ttl_segundos))
         self._locks: dict[str, asyncio.Lock] = {}
         self._browser_sem = asyncio.Semaphore(1)  # un solo Chromium a la vez (512 MB)
         self._http_pausa_hasta = 0.0
@@ -499,14 +511,16 @@ class ShalomClient:
         self._navegador_info = "sin abrir"
         self._inicio = time.time()
         self.worker = WorkerHub()
+        self.regulador = Regulador()
         self._eventos: deque = deque(maxlen=50)
         self._contadores: Counter = Counter()
 
     # ---------------- API pública
-    async def rastrear(self, numero: str, codigo: str) -> dict[str, Any]:
+    async def rastrear(self, numero: str, codigo: str, forzar: bool = False) -> dict[str, Any]:
+        """forzar=True ignora la caché (rondas de seguimiento); sigue sujeto al regulador."""
         t0 = time.perf_counter()
         try:
-            resultado = await self._rastrear_con_cache(numero, codigo)
+            resultado = await self._rastrear_con_cache(numero, codigo, forzar)
         except ShalomError as e:
             self._registrar(numero, t0, False, tipo=type(e).__name__,
                             status=e.status_code, mensaje=e.mensaje)
@@ -548,7 +562,9 @@ class ShalomClient:
             "api_key_activa": bool(settings.api_key),
             "navegador_servidor": settings.navegador_servidor,
             "worker": self.worker.estado(),
-            "cache": {"entradas": len(self._cache), "ttl_s": settings.cache_ttl_segundos},
+            "cache": {"entradas": len(self._cache), "ttl_s": settings.cache_ttl_segundos,
+                      "ttl_entregado_s": settings.cache_entregado_s},
+            "ritmo": self.regulador.estado(),
             "limites": {"timeout_total_navegador_s": settings.browser_total_timeout_s,
                         "timeout_paso_navegador_ms": settings.browser_timeout_ms,
                         "timeout_http_s": settings.http_timeout,
@@ -559,17 +575,37 @@ class ShalomClient:
             "eventos": list(self._eventos),
         }
 
-    async def _rastrear_con_cache(self, numero: str, codigo: str) -> dict[str, Any]:
+    @staticmethod
+    def _ttl_para(resultado: dict[str, Any]) -> int:
+        """Lo entregado no cambia: se guarda 24 h. El resto, 30 min."""
+        estado = str(resultado.get("estado_actual") or "").lower()
+        if "entregado" in estado:
+            return settings.cache_entregado_s
+        return max(settings.cache_ttl_min_s, settings.cache_ttl_segundos)
+
+    def _de_cache(self, clave: str) -> dict[str, Any] | None:
+        item = self._cache.get(clave)
+        if item is None:
+            return None
+        expira, resultado = item
+        if time.time() >= expira:
+            self._cache.pop(clave, None)
+            return None
+        return {**resultado, "desde_cache": True}
+
+    async def _rastrear_con_cache(self, numero: str, codigo: str, forzar: bool = False) -> dict[str, Any]:
         clave = f"{numero}|{codigo}".upper()
-        if clave in self._cache:
-            return {**self._cache[clave], "desde_cache": True}
+        hit = None if forzar else self._de_cache(clave)
+        if hit:
+            return hit
         lock = self._locks.setdefault(clave, asyncio.Lock())
         try:
             async with lock:
-                if clave in self._cache:
-                    return {**self._cache[clave], "desde_cache": True}
+                hit = None if forzar else self._de_cache(clave)
+                if hit:
+                    return hit
                 resultado = await self._rastrear_sin_cache(numero, codigo)
-                self._cache[clave] = resultado
+                self._cache[clave] = (time.time() + self._ttl_para(resultado), resultado)
                 return {**resultado, "desde_cache": False}
         finally:
             if not lock.locked():
@@ -587,18 +623,23 @@ class ShalomClient:
         modo = settings.modo_conexion
         intentos: list[str] = []
 
-        if modo in ("auto", "http") and not (modo == "auto" and self.http_en_pausa()):
+        # Con teléfono worker configurado no se hacen intentos HTTP directos: Shalom los
+        # rechaza siempre (exige el token del navegador) y solo sumarían peticiones inútiles.
+        usar_http = modo == "http" or (modo == "auto" and not settings.worker_key)
+        if usar_http and not (modo == "auto" and self.http_en_pausa()):
+            await self._turno()
             try:
                 payload = await self._via_http(numero, codigo)
                 datos = normalizar(payload)
                 if puntaje(datos) > 0:
+                    self.regulador.exito()
                     return self._armar(numero, codigo, datos, "curl_cffi", payload)
                 raise _NecesitaNavegador("respuesta HTTP sin datos reconocibles")
             except _NecesitaNavegador as e:
                 intentos.append(f"curl_cffi: {e}")
                 self._http_pausa_hasta = time.time() + settings.pausa_http_segundos
                 log.info("HTTP insuficiente (%s); se usará navegador", e)
-        elif modo == "auto":
+        elif modo == "auto" and usar_http:
             intentos.append("curl_cffi: en pausa por bloqueo reciente")
 
         if modo == "http":
@@ -608,6 +649,7 @@ class ShalomClient:
 
         if modo in ("auto", "worker"):
             if self.worker.online():
+                await self._turno()
                 return await self._rastrear_worker(numero, codigo, intentos)
             intentos.append("worker: teléfono desconectado")
             if modo == "worker" or not settings.navegador_servidor:
@@ -616,7 +658,16 @@ class ShalomClient:
                     "en el teléfono dedicado.",
                     detalle=intentos,
                 )
+        await self._turno()
         return await self._rastrear_navegador(numero, codigo, intentos)
+
+    async def _turno(self) -> None:
+        """Respeta el ritmo y los topes; si toca esperar mucho, aplaza con 429."""
+        try:
+            self.regulador.revisar()
+            await self.regulador.turno()
+        except Enfriamiento as e:
+            raise EnfriamientoShalom(e.motivo, e.espera_s, e.tipo) from e
 
     async def _rastrear_worker(self, numero: str, codigo: str, intentos: list[str]) -> dict:
         try:
@@ -632,10 +683,22 @@ class ShalomClient:
                 detalle={"intentos": intentos}, status_code=502,
             )
         d = r.get("datos") or {}
-        return self._procesar(
-            numero, codigo, d.get("capturas") or [], d.get("crudo"), d.get("status"), d.get("texto") or "",
-            intentos, "worker",
-        )
+        try:
+            resultado = self._procesar(
+                numero, codigo, d.get("capturas") or [], d.get("crudo"), d.get("status"),
+                d.get("texto") or "", intentos, "worker",
+            )
+        except BloqueoDetectado as e:
+            espera = self.regulador.rechazo(e.mensaje[:80])
+            raise EnfriamientoShalom(
+                f"Shalom pidió calma ({e.mensaje}). Se consulta de nuevo en {max(1, espera // 60)} min.",
+                espera, "rechazo",
+            ) from e
+        except EnvioNoEncontrado:
+            self.regulador.exito()  # Shalom respondió con normalidad
+            raise
+        self.regulador.exito()
+        return resultado
 
     def _armar(self, numero: str, codigo: str, datos: dict, metodo: str, crudo: Any) -> dict:
         return {

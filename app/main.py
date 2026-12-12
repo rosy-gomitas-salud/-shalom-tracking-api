@@ -199,7 +199,7 @@ async def crear_lote(datos: LoteRequest, g: GestorLotes = Depends(gestor)):
     """Crea un lote y lo procesa en segundo plano, una orden a la vez."""
     if len(datos.items) > settings.lote_max_items:
         raise HTTPException(status_code=422, detail=f"Máximo {settings.lote_max_items} órdenes por lote")
-    lote = g.crear([i.model_dump() for i in datos.items])
+    lote = g.crear([i.model_dump() for i in datos.items], repetir_h=datos.repetir_cada_horas)
     return g.resumen(lote)
 
 

@@ -91,3 +91,7 @@ class ResultadoWorker(BaseModel):
 
 class LoteRequest(BaseModel):
     items: list[RastreoRequest] = Field(..., min_length=1, description="Órdenes a rastrear")
+    repetir_cada_horas: int = Field(
+        0, ge=0, le=48,
+        description="0 = una vez. N = cada N horas vuelve a consultar solo lo no entregado",
+    )

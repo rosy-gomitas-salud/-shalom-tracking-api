@@ -159,6 +159,14 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
     <label for="masivoDatos">N° de orden y código</label>
     <textarea id="masivoDatos" rows="7" autocomplete="off" placeholder="107167556	WHKH&#10;107167557, ABCD" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
     <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-weight:500;color:var(--text)"><input id="masivoPermiso" type="checkbox" style="width:auto;flex:none"> Confirmo que tengo autorización para consultar estos envíos.</label>
+    <label for="masivoRepetir">Seguimiento automático</label>
+    <select id="masivoRepetir" style="width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);margin-bottom:10px">
+      <option value="0">Solo una vez</option>
+      <option value="2">Cada 2 horas (solo lo no entregado)</option>
+      <option value="4">Cada 4 horas (solo lo no entregado)</option>
+      <option value="8">Cada 8 horas (solo lo no entregado)</option>
+      <option value="24">Cada 24 horas (solo lo no entregado)</option>
+    </select>
     <div class="btns">
       <button class="btn" id="masivoPreparar">Revisar lista</button>
       <button class="btn primary" id="masivoIniciar" disabled>Iniciar lote</button>
@@ -218,6 +226,7 @@ pre{background:var(--surface-2);border-radius:10px;padding:12px;overflow:auto;fo
     <div class="rows">
       <div class="row"><span class="k">SHALOM_EMAIL / SHALOM_PASSWORD</span><span class="v">Sesión Shalom Pro</span></div>
       <div class="row"><span class="k">BROWSER_TOTAL_TIMEOUT_S</span><span class="v">Límite del navegador</span></div>
+      <div class="row"><span class="k">INTERVALO_MIN_S / TOPE_HORA / TOPE_DIA</span><span class="v">Ritmo y límites con Shalom</span></div>
       <div class="row"><span class="k">WORKER_KEY</span><span class="v">Clave del teléfono</span></div>
       <div class="row"><span class="k">MODO_CONEXION</span><span class="v">auto · worker · http · navegador</span></div>
       <div class="row"><span class="k">BLOQUEAR_CSS</span><span class="v">false si no aparece el formulario</span></div>
@@ -301,6 +310,10 @@ function analizar(est, dbg){
     else if (!est.sesion_pro_activa) add("info","Sesión Pro configurada, aún no activa","El login se hace dentro del navegador en la primera consulta y dura ~25 min.");
     else add("ok","Sesión Shalom Pro activa","El token de sesión está vigente.");
     if (est.http_en_pausa) add("info","Método rápido (HTTP) en pausa",`Shalom lo rechazó hace poco; se reintentará en ${Math.ceil(est.http_pausa_restante_s/60)} min.`,"Es normal mientras Shalom exija reCAPTCHA: las consultas van directo al navegador.");
+    const rt = est.ritmo||{};
+    if (rt.en_enfriamiento) add("aviso","Enfriamiento activo: Shalom pidió calma", `${rt.motivo||""} Faltan ~${Math.ceil(rt.enfriamiento_restante_s/60)} min.`, "No hace falta hacer nada: las consultas y los lotes siguen solos. Si se repite, baja el ritmo (INTERVALO_MIN_S más alto).");
+    else if (rt.total_rechazos) add("info",`Shalom rechazó ${rt.total_rechazos} consulta(s) desde el reinicio`, "El regulador frenó y reanudó solo.", "Si pasa seguido, sube INTERVALO_MIN_S o baja TOPE_HORA en Render.");
+    if (rt.tope_hora && rt.usadas_hora >= rt.tope_hora*0.8) add("aviso",`Cerca del tope por hora (${rt.usadas_hora}/${rt.tope_hora})`, "Las siguientes consultas esperarán a que baje la cuenta.", "La caché evita repetir consultas; sube TOPE_HORA solo si realmente lo necesitas.");
     if (!est.api_key_activa) add("aviso","API pública sin clave","Cualquiera con la URL puede usarla y consumir tus recursos de Render.","Define API_KEY en Render y guárdala en Ajustes.");
   }
   if (dbg){
@@ -372,6 +385,11 @@ async function cargarEstado(){
     ["Teléfono worker", (e.worker||{}).conectado? pill("ok","Conectado") : pill("bad","Desconectado")],
     ["Tareas en cola", (e.worker||{}).en_cola ?? 0],
     ["Chromium en Render", e.navegador_servidor? "Activado" : "Desactivado (lento)"],
+    ["Ritmo: hueco entre consultas", `${(e.ritmo||{}).intervalo_min_s} s`],
+    ["Consultas a Shalom (hora)", `${(e.ritmo||{}).usadas_hora} / ${(e.ritmo||{}).tope_hora||"sin tope"}`],
+    ["Consultas a Shalom (24 h)", `${(e.ritmo||{}).usadas_dia} / ${(e.ritmo||{}).tope_dia||"sin tope"}`],
+    ["Enfriamiento", (e.ritmo||{}).en_enfriamiento? pill("warn",`Activo ${Math.ceil(e.ritmo.enfriamiento_restante_s/60)} min`) : pill("ok","No")],
+    ["Caché (no entregados / entregados)", `${Math.round(e.cache.ttl_s/60)} min / ${Math.round((e.cache.ttl_entregado_s||0)/3600)} h`],
     ["Navegador del servidor", esc(e.navegador||"—")],
     ["Método rápido (HTTP)", e.http_en_pausa? pill("warn",`En pausa ${Math.ceil(e.http_pausa_restante_s/60)} min`) : pill("ok","Disponible")],
     ["Sesión Shalom Pro configurada", si(e.sesion_pro_configurada)],
@@ -470,6 +488,7 @@ const PISTAS = {
   404:"Shalom no encontró la orden: revisa número y código.",
   422:"Datos inválidos: solo letras, números y guiones.",
   502:"Shalom respondió pero no se pudieron leer los datos. Activa INCLUIR_DATOS_CRUDOS para ver la respuesta.",
+  429:"Consulta aplazada para no saturar a Shalom (ritmo, tope o enfriamiento). Reintenta más tarde o usa un lote: espera solo.",
   503:"Teléfono desconectado o Shalom bloqueó la consulta. Revisa la pestaña Resumen.",
   504:"El teléfono o el navegador no respondieron a tiempo. Revisa que la app siga abierta.",
 };
@@ -548,7 +567,7 @@ function masivoPreparar(){
   masivoBotones();
 }
 function masivoBotones(){
-  const activo = M.lote && ["en_cola","procesando","pausado"].includes(M.lote.estado);
+  const activo = M.lote && ["en_cola","procesando","esperando","programado","pausado"].includes(M.lote.estado);
   $("#masivoIniciar").disabled = !M.filas.length || !$("#masivoPermiso").checked || activo;
   $("#masivoPreparar").disabled = activo;
 }
@@ -556,7 +575,7 @@ async function masivoIniciar(){
   if(!$("#masivoPermiso").checked){ toast("Confirma la autorización"); return; }
   if(!M.filas.length) return;
   $("#masivoIniciar").disabled = true;
-  const r = await api("/api/v1/lotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items:M.filas}),timeout:30000});
+  const r = await api("/api/v1/lotes",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({items:M.filas, repetir_cada_horas:parseInt($("#masivoRepetir").value,10)||0}),timeout:30000});
   if(!r.ok){ masivoAviso("No se pudo crear el lote: "+(r.data?.error||r.error||("HTTP "+r.status))); masivoBotones(); return; }
   M.lote = r.data; M.filas = []; store.set("loteId", r.data.id);
   masivoAviso("Lote creado. Puedes cerrar el panel: seguirá avanzando en el servidor.");
@@ -569,8 +588,8 @@ function masivoSeguir(){
     const r = await api(`/api/v1/lotes/${M.lote.id}`, {timeout:20000, silencioso:true});
     if(r.ok){ M.lote = r.data; masivoRender(); }
     else if(r.status===404){ masivoAviso("El lote ya no está en el servidor (Render se reinició). Vuelve a cargarlo."); M.lote=null; store.set("loteId",""); masivoRender(); return; }
-    if(M.lote && ["en_cola","procesando","pausado"].includes(M.lote.estado))
-      M.timer = setTimeout(tick, M.lote.estado==="pausado"? 8000 : 3000);
+    if(M.lote && ["en_cola","procesando","esperando","programado","pausado"].includes(M.lote.estado))
+      M.timer = setTimeout(tick, ["pausado","programado"].includes(M.lote.estado)? 15000 : 4000);
   };
   tick();
 }
@@ -597,19 +616,21 @@ function masivoRender(){
   if(!L || !L.items){ panel.style.display="none"; return; }
   panel.style.display="block";
   const hechos = L.listos + L.errores;
-  const etiquetas = {en_cola:["info","En cola"],procesando:["info","Procesando"],pausado:["warn","Pausado"],terminado:["ok","Terminado"],cancelado:["bad","Cancelado"]};
+  const etiquetas = {en_cola:["info","En cola"],procesando:["info","Procesando"],esperando:["warn","Esperando"],programado:["info","Seguimiento programado"],pausado:["warn","Pausado"],terminado:["ok","Terminado"],cancelado:["bad","Cancelado"]};
   const [cls, txt] = etiquetas[L.estado] || ["",L.estado];
   $("#masivoEstado").innerHTML = pill(cls, txt);
   $("#masivoTitulo").textContent = `Lote ${L.id}`;
   const eta = L.segundos_restantes_estimados;
-  $("#masivoSub").textContent = `Creado ${hora(L.creado)} · ${hechos}/${L.total} procesadas` + (eta? ` · faltan ~${eta<90? eta+" s" : Math.ceil(eta/60)+" min"}` : "");
+  $("#masivoSub").textContent = `Creado ${hora(L.creado)} · ${hechos}/${L.total} procesadas` + (eta? ` · faltan ~${eta<90? eta+" s" : Math.ceil(eta/60)+" min"}` : "") + (L.repetir_h? ` · ronda ${L.rondas}` : "") + (L.proxima_en_s? ` · siguiente en ${L.proxima_en_s<90? L.proxima_en_s+" s" : L.proxima_en_s<5400? Math.ceil(L.proxima_en_s/60)+" min" : (L.proxima_en_s/3600).toFixed(1)+" h"}` : "");
   $("#masivoBarra").style.width = (L.total? hechos/L.total*100 : 0) + "%";
   $("#masivoKpis").innerHTML = [["Total",L.total],["Correctas",L.listos],["Errores",L.errores],["Pendientes",L.pendientes]]
     .map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join("");
-  $("#masivoMotivo").innerHTML = L.estado==="pausado" && L.motivo_pausa
-    ? renderHallazgos([{nivel:"aviso", titulo:"Lote en pausa", detalle:L.motivo_pausa, mejora:/tel[eé]fono/i.test(L.motivo_pausa)? "Abre la app Shalom Worker en el teléfono y toca Reanudar." : "Corrige la causa y toca Reanudar; la orden se volverá a intentar."}]) : "";
-  const activo = ["en_cola","procesando","pausado"].includes(L.estado);
-  $("#masivoPausa").style.display = (L.estado==="procesando"||L.estado==="en_cola")? "" : "none";
+  $("#masivoMotivo").innerHTML = L.motivo_pausa
+    ? renderHallazgos([L.estado==="pausado"
+        ? {nivel:"aviso", titulo:"Lote en pausa", detalle:L.motivo_pausa, mejora:/tel[eé]fono/i.test(L.motivo_pausa)? "Abre la app Shalom Worker en el teléfono y toca Reanudar." : "Corrige la causa y toca Reanudar; la orden se volverá a intentar."}
+        : {nivel:"info", titulo:L.estado==="programado"? "Seguimiento programado" : "Esperando para no saturar a Shalom", detalle:L.motivo_pausa, mejora:L.estado==="programado"? "" : "No hace falta hacer nada: sigue solo."}]) : "";
+  const activo = ["en_cola","procesando","esperando","programado","pausado"].includes(L.estado);
+  $("#masivoPausa").style.display = ["procesando","en_cola","esperando","programado"].includes(L.estado)? "" : "none";
   $("#masivoReanudar").style.display = L.estado==="pausado"? "" : "none";
   $("#masivoCancelar").style.display = activo? "" : "none";
   $("#masivoNuevo").style.display = activo? "none" : "";
@@ -617,7 +638,7 @@ function masivoRender(){
   $("#masivoTabla").innerHTML = `<table><tr><th>Orden</th><th>Proceso</th><th>Estado Shalom</th><th>Actualización</th><th>Contenido</th><th>Pago</th><th>Observación</th></tr>${
     L.items.map(x=>{ const r=x.resultado||{}; const [c,t]=proc[x.estado]||["",x.estado];
       return `<tr><td>${esc(x.numero_orden)}</td><td>${pill(c,t)}</td><td>${esc(r.estado_actual||"—")}</td><td>${esc(r.fecha_actualizacion||"—")}</td>
-      <td>${esc(r.contenido||"—")}</td><td>${esc(r.tipo_pago? r.tipo_pago+(r.monto? " · S/ "+r.monto:"") : "—")}</td><td>${esc(x.error||"")}</td></tr>`; }).join("")}</table>`;
+      <td>${esc(r.contenido||"—")}</td><td>${esc(r.tipo_pago? r.tipo_pago+(r.monto? " · S/ "+r.monto:"") : "—")}</td><td>${esc(x.cambio? "Cambió: "+x.cambio : (x.error||""))}</td></tr>`; }).join("")}</table>`;
 }
 $("#masivoPreparar").onclick = masivoPreparar;
 $("#masivoIniciar").onclick = masivoIniciar;
