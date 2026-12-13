@@ -57,8 +57,7 @@ app = FastAPI(
     title=settings.app_nombre,
     version=settings.version,
     description=(
-        "API gratuita para rastrear envíos de Shalom Perú. Usa curl_cffi como método "
-        "principal y Playwright headless como respaldo. Sin servicios de pago."
+        "API REST para rastrear envíos de Shalom Perú. Utiliza conexión HTTP y navegador automatizado como respaldo."
     ),
     lifespan=lifespan,
 )
