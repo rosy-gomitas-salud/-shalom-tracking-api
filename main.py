@@ -5,6 +5,7 @@ import threading
 import secrets
 import time
 import uuid
+import base64
 from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
@@ -29,6 +30,38 @@ def _igual(a: Optional[str], b: str) -> bool:
     return bool(a) and bool(b) and secrets.compare_digest(a.encode(), b.encode())
 
 
+def _client_key_info(key: Optional[str]):
+    if not key or not WORKER_KEY or len(key) > 512:
+        return None
+    try:
+        prefix, business64, nonce, signature = key.split(".")
+        if prefix != "shl_live" or len(nonce) != 24:
+            return None
+        business = base64.urlsafe_b64decode(business64 + "=" * (-len(business64) % 4)).decode().strip()
+        if not business or len(business) > 120:
+            return None
+        payload = ".".join((prefix, business64, nonce))
+        expected = hmac.new(WORKER_KEY.encode(), ("business-api-key:" + payload).encode(), hashlib.sha256).hexdigest()
+        if not _igual(signature, expected):
+            return None
+        return {"business": business, "client_id": hashlib.sha256(key.encode()).hexdigest()}
+    except (ValueError, UnicodeDecodeError, TypeError):
+        return None
+
+
+def _client_identity(key: Optional[str]):
+    if not key:
+        return None
+    if any(_igual(key, allowed) for allowed in API_KEYS):
+        return hashlib.sha256(key.encode()).hexdigest()
+    info = _client_key_info(key)
+    return info["client_id"] if info else None
+
+
+class CreateBusinessKey(BaseModel):
+    nombre_negocio: str = Field(..., min_length=2, max_length=120)
+
+
 PANEL_TTL = 180 * 86400
 PANEL_COOKIE = "__Host-shalom-panel"
 
@@ -38,21 +71,26 @@ def _panel_signature(payload: str, key: str) -> str:
 
 
 def _panel_token(key: str) -> str:
-    payload = "p1." + secrets.token_hex(16) + "." + str(int(time.time()) + PANEL_TTL)
-    return payload + "." + _panel_signature(payload, key)
+    identity = _client_identity(key)
+    if not identity or not WORKER_KEY:
+        raise HTTPException(503, "Sesiones de cliente no configuradas")
+    payload = "p2." + identity + "." + secrets.token_hex(16) + "." + str(int(time.time()) + PANEL_TTL)
+    signature = hmac.new(WORKER_KEY.encode(), ("panel-session-v2:" + payload).encode(), hashlib.sha256).hexdigest()
+    return payload + "." + signature
 
 
 def _panel_client(token: Optional[str]) -> Optional[str]:
-    if not token or len(token) > 160:
-        return False
+    if not token or len(token) > 512:
+        return None
     try:
-        prefix, nonce, expires, sig = token.split(".")
-        if prefix != "p1" or len(nonce) != 32 or int(expires) <= time.time():
-            return False
-        payload = ".".join((prefix, nonce, expires))
-        return next((hashlib.sha256(key.encode()).hexdigest() for key in API_KEYS if _igual(sig, _panel_signature(payload, key))), None)
+        prefix, identity, nonce, expires, signature = token.split(".")
+        if prefix != "p2" or len(identity) != 64 or len(nonce) != 32 or int(expires) <= time.time():
+            return None
+        payload = ".".join((prefix, identity, nonce, expires))
+        expected = hmac.new(WORKER_KEY.encode(), ("panel-session-v2:" + payload).encode(), hashlib.sha256).hexdigest()
+        return identity if _igual(signature, expected) else None
     except (ValueError, TypeError):
-        return False
+        return None
 
 
 def _valid_panel(token: Optional[str]) -> bool:
@@ -60,23 +98,35 @@ def _valid_panel(token: Optional[str]) -> bool:
 
 
 def auth_cliente(request: Request, x_api_key: Optional[str] = Header(None)):
-    key = next((k for k in API_KEYS if _igual(x_api_key, k)), None)
-    if key:
-        return hashlib.sha256(key.encode()).hexdigest()
+    identity = _client_identity(x_api_key)
+    if identity:
+        return identity
     client = _panel_client(request.cookies.get(PANEL_COOKIE))
     if client:
-        if request.method not in ("GET", "HEAD") and request.headers.get("origin") != "https://shalom-tracking-api.onrender.com":
+        if request.method not in ("GET", "HEAD") and request.headers.get("origin") not in ("https://shalom-tracking-api-free.onrender.com", "https://shalom-tracking-api.onrender.com"):
             raise HTTPException(403, "Origen de solicitud no autorizado")
         return client
     raise HTTPException(status_code=401, detail="API key inválida")
 
 
+@app.post("/clientes/llaves", include_in_schema=False)
+def crear_llave_negocio(datos: CreateBusinessKey, x_worker_key: Optional[str] = Header(None)):
+    if not _igual(x_worker_key, WORKER_KEY):
+        raise HTTPException(401, "Solo el administrador puede crear llaves.")
+    nombre = " ".join(datos.nombre_negocio.split())
+    business64 = base64.urlsafe_b64encode(nombre.encode()).decode().rstrip("=")
+    nonce = secrets.token_hex(12)
+    payload = ".".join(("shl_live", business64, nonce))
+    signature = hmac.new(WORKER_KEY.encode(), ("business-api-key:" + payload).encode(), hashlib.sha256).hexdigest()
+    key = payload + "." + signature
+    return {"ok": True, "nombre_negocio": nombre, "api_key": key, "portal": "/cliente", "documentacion": "/docs", "aviso": "Copia y entrega esta llave una sola vez."}
+
+
 @app.post("/panel/sesion", include_in_schema=False)
 def panel_login(response: Response, x_api_key: Optional[str] = Header(None)):
-    key = next((k for k in API_KEYS if _igual(x_api_key, k)), None)
-    if not key:
+    if not _client_identity(x_api_key):
         raise HTTPException(401, "Clave de API incorrecta")
-    response.set_cookie(PANEL_COOKIE, _panel_token(key), max_age=PANEL_TTL, secure=True, httponly=True, samesite="strict", path="/")
+    response.set_cookie(PANEL_COOKIE, _panel_token(x_api_key), max_age=PANEL_TTL, secure=True, httponly=True, samesite="strict", path="/")
     response.headers["Cache-Control"] = "no-store"
     return {"ok": True, "dias": 180}
 
@@ -182,6 +232,41 @@ def resultados(job_id: str, cliente: str = Depends(auth_cliente)):
                 for it in items
             ],
         }
+
+
+
+@app.get("/clientes/ordenes")
+def cliente_ordenes(cliente: str = Depends(auth_cliente)):
+    with QUEUE_LOCK:
+        _limpiar()
+        jobs = []
+        for job_id, job in JOBS.items():
+            if job.get("cliente") != cliente:
+                continue
+            items = [ITEMS[i] for i in job["items"] if i in ITEMS]
+            counts = {"pendiente": 0, "en_proceso": 0, "listo": 0, "error": 0}
+            for item in items:
+                counts[item["estado"]] += 1
+            jobs.append({"job_id": job_id, "creado": job["creado"], "total": len(items), "resumen": counts,
+                         "terminado": counts["pendiente"] + counts["en_proceso"] == 0})
+        jobs.sort(key=lambda x: x["creado"], reverse=True)
+        return {"ordenes": jobs}
+
+
+@app.get("/cliente", response_class=HTMLResponse, include_in_schema=False)
+def portal_cliente():
+    return HTMLResponse(r"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal de cliente</title><style>
+body{font:15px system-ui;background:#f3f6fa;color:#17273c;margin:0;padding:24px}main{max-width:850px;margin:auto}.card{background:white;border:1px solid #dce4ed;border-radius:14px;padding:20px;margin:14px 0}input,button{font:inherit;padding:12px;border:1px solid #c9d4e1;border-radius:8px}input{width:100%;box-sizing:border-box;margin:8px 0}button{cursor:pointer;background:#142338;color:white}.muted{color:#64748b;font-size:13px}.stats{display:flex;gap:12px;flex-wrap:wrap}.stat{background:#f8fafc;padding:12px;border-radius:9px;min-width:100px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px;border-bottom:1px solid #e2e8f0;font-size:13px}
+</style></head><body><main><h1>Portal de seguimiento del negocio</h1><p class="muted">Inicia sesión con la llave API que te entregó el administrador. Consulta órdenes completadas y posibles errores.</p>
+<section class="card" id="login"><label>Llave API del negocio</label><input id="key" type="password" autocomplete="off" placeholder="shl_live.…"><button id="enter">Iniciar sesión</button><p id="msg" class="muted"></p></section>
+<section class="card" id="dashboard" hidden><button id="logout">Cerrar sesión</button><h2>Resumen de órdenes</h2><div class="stats" id="stats"></div><p id="status" class="muted"></p><table><thead><tr><th>Solicitud</th><th>Total</th><th>Completadas</th><th>Errores</th><th>Pendientes</th><th>Estado</th></tr></thead><tbody id="rows"></tbody></table><p class="muted">Documentación técnica: <a href="/docs">API Docs</a>.</p></section></main>
+<script>
+const $=id=>document.getElementById(id);let signed=false;
+async function load(){const r=await fetch('/clientes/ordenes',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Sesión no válida.');const d=await r.json(),jobs=d.ordenes||[];const sum=jobs.reduce((a,j)=>{for(const k of ['listo','error','pendiente','en_proceso'])a[k]+=j.resumen[k]||0;return a},{listo:0,error:0,pendiente:0,en_proceso:0});$('stats').replaceChildren();for(const [label,k] of [['Completadas','listo'],['Posibles errores','error'],['Pendientes','pendiente'],['En proceso','en_proceso']]){const el=document.createElement('div');el.className='stat';el.textContent=label+': '+sum[k];$('stats').append(el)}$('rows').replaceChildren();for(const j of jobs){const tr=document.createElement('tr');for(const v of [j.job_id,j.total,j.resumen.listo,j.resumen.error,j.resumen.pendiente+j.resumen.en_proceso,j.terminado?'Finalizada':'En proceso']){const td=document.createElement('td');td.textContent=v;tr.append(td)}$('rows').append(tr)}$('status').textContent=jobs.length+' solicitudes registradas.';if(!jobs.length)$('status').textContent='Todavía no tienes solicitudes.'}
+async function login(){const key=$('key').value.trim();if(!key)throw Error('Introduce tu llave API.');const r=await fetch('/panel/sesion',{method:'POST',headers:{'X-API-Key':key},credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error('Llave incorrecta.');$('key').value='';$('login').hidden=true;$('dashboard').hidden=false;signed=true;await load()}
+$('enter').onclick=()=>login().catch(e=>$('msg').textContent=e.message);$('logout').onclick=async()=>{await fetch('/panel/sesion',{method:'DELETE',credentials:'same-origin'});signed=false;$('dashboard').hidden=true;$('login').hidden=false};setInterval(()=>{if(signed&&!document.hidden)load().catch(e=>$('status').textContent=e.message)},10000);
+fetch('/panel/sesion',{credentials:'same-origin',cache:'no-store'}).then(r=>r.json()).then(d=>{if(d.ok){$('login').hidden=true;$('dashboard').hidden=false;signed=true;load().catch(e=>$('status').textContent=e.message)}}).catch(()=>{});
+</script></body></html>""", headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff","Content-Security-Policy":"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"})
 
 
 @app.get("/worker/pendientes")
@@ -350,6 +435,10 @@ def panel_rastreo():
 <div class="layout">
 <section>
 <div class="card">
+<h2>Crear llave para un negocio</h2>
+<p class="muted">Ingresa el nombre del negocio y la clave maestra para generar una llave privada.</p>
+<form id="businessKeyForm"><label for="businessName">Nombre del negocio</label><input id="businessName" minlength="2" maxlength="120" required placeholder="Nombre comercial"><label for="masterKey">Clave maestra WORKER_KEY</label><input id="masterKey" type="password" required autocomplete="off"><button class="full" type="submit">Generar llave API</button></form>
+<p id="businessKeyResult" class="notice">La llave aparecerá una sola vez. Entrégala junto con la documentación.</p><p><a href="/cliente">Portal del cliente</a> · <a href="/docs">Documentación API</a></p>
 <h2>Acceso al sistema</h2>
 <p class="muted">Introduce la clave de cliente una sola vez en tu dispositivo de confianza. La sesión dura hasta 180 días; la clave original no se guarda.</p>
 <label for="key">Clave de API del cliente</label>
@@ -472,6 +561,10 @@ async function workerStatus(){
 }
 setInterval(()=>{if(!document.hidden)workerStatus()},10000);
 
+$("businessKeyForm").addEventListener("submit",async e=>{
+ e.preventDefault();const name=$("businessName").value.trim(),master=$("masterKey").value.trim(),out=$("businessKeyResult");
+ try{const r=await fetch("/clientes/llaves",{method:"POST",headers:{"Content-Type":"application/json","X-Worker-Key":master},body:JSON.stringify({nombre_negocio:name}),cache:"no-store"});const d=await r.json();if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"No se pudo generar la llave.");out.replaceChildren();const title=document.createElement("b");title.textContent="Negocio: "+d.nombre_negocio;const key=document.createElement("input");key.value=d.api_key;key.readOnly=true;key.style.width="100%";const copy=document.createElement("button");copy.type="button";copy.textContent="Copiar llave";copy.onclick=()=>navigator.clipboard.writeText(d.api_key);const link=document.createElement("a");link.href=d.portal;link.textContent="Portal del cliente";out.append(title,key,copy,document.createElement("br"),link);$("businessName").value="";}catch(err){out.textContent=err.message;out.className="notice error"}finally{$("masterKey").value=""}
+});
 health();
 
 let regBusy=false,regReading=false,regFinished="",regSessionEpoch=0;
