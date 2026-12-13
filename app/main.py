@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.config import settings
+from app.services.database import Database
 from app.schemas import (
     DebugConexionResponse,
     ErrorResponse,
@@ -46,12 +47,17 @@ PANEL = Path(__file__).parent / "static" / "panel.html"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.database = Database(settings.database_url) if settings.database_url else None
+    if app.state.database:
+        await app.state.database.open()
     app.state.cliente = ShalomClient()
     app.state.lotes = GestorLotes(app.state.cliente)
     app.state.registros = GestorRegistros(app.state.cliente.worker)
     log.info("API iniciada (modo=%s)", settings.modo_conexion)
     yield
     await app.state.cliente.cerrar()
+    if app.state.database:
+        await app.state.database.close()
 
 
 app = FastAPI(
