@@ -431,7 +431,7 @@ class MainActivity : Activity() {
         val clics = t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }
         for (c in clics) {
             val r = evaluar(Scripts.clicTexto(c))
-            pasos.put(JSONObject().put("clic", c).put("resultado", r.optString("estado")))
+            pasos.put(JSONObject().put("clic", c).put("resultado", r.optString("estado")).put("detalle", r))
             delay(4500)
         }
         return evaluar(Scripts.INSPECCIONAR).put("pasos", pasos)

@@ -226,9 +226,12 @@ object Scripts {
           if (blur) e.blur();
         }
         function clic(x) {
-          ['mousedown', 'mouseup', 'click'].forEach(function (t) {
-            x.dispatchEvent(new MouseEvent(t, {bubbles: true, cancelable: true, view: window}));
+          try { x.scrollIntoView({block: 'center'}); } catch (e) {}
+          var r = x.getBoundingClientRect(), o = {bubbles: true, cancelable: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2};
+          ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) {
+            try { x.dispatchEvent(t.indexOf('pointer') === 0 ? new PointerEvent(t, o) : new MouseEvent(t, o)); } catch (e) {}
           });
+          x.dispatchEvent(new MouseEvent('click', o));
         }
         function coincide(texto, valor) {
           var a = norm(texto), b = norm(valor);
@@ -250,7 +253,7 @@ object Scripts {
               rotulo: rotulo(e).replace(/\s+/g, ' ').trim().slice(0, 80),
               texto: e.tagName === 'INPUT' ? '' : (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
               valor: e.type === 'password' ? '' : String(e.value || '').slice(0, 60),
-              solo_lectura: !!e.readOnly, obligatorio: !!e.required
+              solo_lectura: !!e.readOnly, obligatorio: !!e.required, deshabilitado: !!e.disabled, clase: String(e.className || '').slice(0, 60)
             };
             if (e.tagName === 'SELECT') o.opciones = Array.prototype.slice.call(e.options).slice(0, 40).map(function (x) { return x.text.trim(); });
             return o;
@@ -320,14 +323,20 @@ object Scripts {
         (function (v) {
           $REG
           var n = norm(v);
-          var c = lista('a,button,[role=button],[role=link],li,h1,h2,h3,h4,p,span,div').filter(function (x) {
+          var c = lista('a,button,[role=button],[role=link],[role=radio],label,li,h1,h2,h3,h4,p,span,div').filter(function (x) {
             var t = norm(x.textContent);
             return vis(x) && t.indexOf(n) === 0 && t.length < n.length + 80;
           });
           if (!c.length) return {estado: 'no_encontrado'};
-          c.sort(function (a, b) { return a.textContent.length - b.textContent.length; });
-          clic(c[0]);
-          return {estado: 'pulsado', texto: c[0].textContent.trim().slice(0, 60)};
+          var btn = c.filter(function (x) { return /^(a|button)${'$'}/i.test(x.tagName) || /button|link|radio/.test(x.getAttribute('role') || ''); });
+          var el;
+          if (btn.length) { btn.sort(function (a, b) { return a.textContent.length - b.textContent.length; }); el = btn[0]; }
+          else { c.sort(function (a, b) { return b.textContent.length - a.textContent.length; }); el = c[0]; }
+          clic(el);
+          var pad = [], p = el;
+          for (var i = 0; i < 3 && p; i++) { pad.push(p.tagName.toLowerCase() + '.' + String(p.className || '').slice(0, 60)); p = p.parentElement; }
+          var deshab = lista('button').filter(vis).map(function (b) { return b.textContent.trim().slice(0, 20) + (b.disabled ? ' [deshabilitado]' : ''); });
+          return {estado: 'pulsado', texto: el.textContent.trim().slice(0, 60), elemento: pad, botones: deshab};
         })(${JSONObject.quote(texto)})
     """.trimIndent()
 
