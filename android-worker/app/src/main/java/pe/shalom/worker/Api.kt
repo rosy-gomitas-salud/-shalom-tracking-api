@@ -55,5 +55,5 @@ class Api(baseUrl: String, private val clave: String) {
 }
 
 object BuildInfo {
-    const val VERSION = "1.2.3"
+    const val VERSION = "1.3.0"
 }

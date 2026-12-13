@@ -191,14 +191,30 @@ object Scripts {
           return [e.name, e.id, e.placeholder, e.getAttribute('aria-label'), e.getAttribute('formcontrolname'),
                   e.getAttribute('data-testid'), rotulo(e)].join(' ');
         }
+        function raiz() {
+          var t = window.__alcance;
+          if (!t) return document;
+          var hs = lista('h1,h2,h3,h4,h5,legend,label,p,span,div').filter(function (x) {
+            var q = norm(x.textContent).replace(/^[^a-z0-9]+/, '');
+            return vis(x) && q.indexOf(t) === 0 && q.length < t.length + 40;
+          });
+          if (!hs.length) return document;
+          hs.sort(function (a, b) { return a.textContent.length - b.textContent.length; });
+          var p = hs[0];
+          while (p && p !== document.body) {
+            if (p.querySelectorAll('input').length >= 4) return p;
+            p = p.parentElement;
+          }
+          return document;
+        }
         function controles() {
-          return lista('input,select,textarea,[role=combobox]').filter(function (e) {
+          return Array.prototype.slice.call(raiz().querySelectorAll('input,select,textarea,[role=combobox]')).filter(function (e) {
             return vis(e) && ['hidden', 'checkbox', 'radio', 'submit', 'button', 'file'].indexOf(e.type) < 0;
           });
         }
         var PAT = {
-          origen: /origen|remit/, destino: /destino/, dni: /dni|documento|\bdoc\b/, apellidos: /apellid/,
-          nombres: /nombre/, celular: /celular|telefono|movil|whatsapp|\bcel\b/, contenido: /contenido|producto|descripcion|mercader/,
+          origen: /origen|remit/, destino: /destino/, dni: /dni|documento|\bdoc\b/, apellidoP: /apellido pa|paterno/, apellidoM: /apellido ma|materno/,
+          nombres: /nombre/, celular: /celular|telefono|movil|whatsapp|\bcel\b/, contenido: /contenido|producto|descripcion|mercader|declara/,
           clave: /clave|\bpin\b|secreto|contrasena/, paquete: /paquete|tamano|medida/, referencia: /referencia|observ|nota|comentario/
         };
         var EXC = { nombres: /apellid|agencia|destino|origen|contenido/, dni: /celular|telefono/, celular: /dni/ };
@@ -208,6 +224,7 @@ object Scripts {
             var t = norm(texto(l[i]));
             if (PAT[rol].test(t) && !(EXC[rol] && EXC[rol].test(t))) return l[i];
           }
+          if (rol === 'contenido') { var s = lista('select').filter(vis)[0]; if (s) return s; }
           return null;
         }
         function leer(e) {
@@ -274,7 +291,7 @@ object Scripts {
           $REG
           var e = hallar(rol);
           if (!e) return {estado: 'no_campo'};
-          if (e.readOnly) return {estado: 'solo_lectura', leido: leer(e)};
+          if (e.readOnly || e.disabled) return {estado: 'solo_lectura', leido: leer(e)};
           if (e.tagName === 'SELECT') {
             var ops = Array.prototype.slice.call(e.options), mejor = null, pt = 0;
             ops.forEach(function (o) { var c = coincide(o.text, v); if (c > pt) { pt = c; mejor = o; } });
@@ -296,11 +313,25 @@ object Scripts {
           var SEL = '[role=option],mat-option,.dropdown-item,.autocomplete-item,.ng-option,.select2-results__option,' +
                     '.vs__dropdown-option,.p-autocomplete-item,.p-dropdown-item,.suggestion,ul.dropdown-menu li,ul[role=listbox] li';
           var ops = lista(SEL).filter(vis);
-          var mejor = null, pt = 0;
-          ops.forEach(function (o) { var c = coincide(o.textContent, v); if (c > pt) { pt = c; mejor = o; } });
+          if (!ops.length) {
+            // Shalom Pro: opciones con formato «DEPARTAMENTO / PROVINCIA / DISTRITO / AGENCIA»
+            ops = lista('li,div,span,a,button,p').filter(function (x) {
+              var t = x.textContent || '';
+              return vis(x) && (t.match(/ \/ /g) || []).length >= 2 && t.length < 220 &&
+                !Array.prototype.some.call(x.children, function (h) { return ((h.textContent || '').match(/ \/ /g) || []).length >= 2; });
+            });
+          }
+          var quiere = norm(v), aereo = /aereo/.test(quiere), mejor = null, pt = 0;
+          ops.forEach(function (o) {
+            var t = norm(o.textContent);
+            if (!aereo && /aereo/.test(t)) return;
+            var ult = t.split(' / ').pop().trim();
+            var c = ult === quiere ? 3 : coincide(o.textContent, v);
+            if (c > pt) { pt = c; mejor = o; }
+          });
           if (!mejor) return {estado: 'sin_opcion', opciones: ops.slice(0, 8).map(function (o) { return o.textContent.trim().slice(0, 80); })};
           clic(mejor);
-          return {estado: 'elegida', texto: mejor.textContent.trim().slice(0, 100)};
+          return {estado: 'elegida', texto: mejor.textContent.trim().slice(0, 100), exacta: pt >= 2};
         })(${JSONObject.quote(valor)})
     """.trimIndent()
 
@@ -345,7 +376,7 @@ object Scripts {
         (function (origen) {
           $REG
           var out = {};
-          Object.keys(PAT).forEach(function (r) { var e = hallar(r); out[r] = e ? {valor: leer(e), solo_lectura: !!e.readOnly} : null; });
+          Object.keys(PAT).forEach(function (r) { var e = hallar(r); out[r] = e ? {valor: leer(e), solo_lectura: !!(e.readOnly || e.disabled)} : null; });
           return {campos: out, origen_en_pagina: norm(document.body ? document.body.innerText : '').indexOf(norm(origen)) >= 0, url: location.href};
         })(${JSONObject.quote(origen)})
     """.trimIndent()
@@ -388,8 +419,10 @@ object Scripts {
         (function (dni, cel) {
           var t = document.body ? document.body.innerText : '';
           function valido(n) { return n && n !== dni && n !== cel && /^[0-9]{5,12}${'$'}/.test(n); }
-          var n = null, m, re = /(?:n[°º.]?|numero|nro\.?|orden|guia|registro|codigo)[^0-9]{0,25}([0-9]{5,12})/ig;
-          while ((m = re.exec(t)) !== null) { if (valido(m[1])) { n = m[1]; break; } }
+          var n = null, m, m2 = t.match(/\b[A-Z][0-9]{2,4}\s*-\s*[0-9]{6,12}\b/);
+          if (m2) n = m2[0].replace(/\s+/g, ' ');
+          var re = /(?:n[°º.]?|numero|nro\.?|orden|guia|registro|codigo)[^0-9]{0,25}([0-9]{5,12})/ig;
+          while (!n && (m = re.exec(t)) !== null) { if (valido(m[1])) { n = m[1]; break; } }
           function buscar(o, d) {
             if (!o || d > 6) return null;
             if (typeof o !== 'object') return null;
@@ -409,6 +442,77 @@ object Scripts {
             .map(function (x) { return x.textContent.trim().replace(/\s+/g, ' ').slice(0, 160); }).filter(Boolean).slice(0, 5);
           return {n_registro: n, exito_texto: /registrad[oa]|exito|correctamente|generad[oa]/i.test(t), errores: errs, red: red, url: location.href, texto: t.slice(0, 1500)};
         })(${JSONObject.quote(dni)}, ${JSONObject.quote(celular)})
+    """.trimIndent()
+
+    // ------------------------------------------------------------------ asistente por pasos (Shalom Pro)
+    const val WIZ_PASO = """
+        (function () {
+          var t = (document.body ? document.body.innerText : '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ');
+          var p = 'desconocido';
+          if (/n\S{0,2} de registro|envio registrado|pendiente de confirmacion/.test(t)) p = 'resultado';
+          else if (t.indexOf('declaracion jurada') >= 0) p = 'declaracion';
+          else if (t.indexOf('quien recibira') >= 0) p = 'destinatario';
+          else if (t.indexOf('a donde deseas enviar') >= 0) p = 'ruta';
+          else if (t.indexOf('que tipo de producto') >= 0) p = 'tipo';
+          else if (t.indexOf('recojo pro') >= 0) p = 'home';
+          return {paso: p, url: location.href};
+        })()
+    """
+
+    const val WIZ_TARIFA = """
+        (function () {
+          var t = document.body ? document.body.innerText : '';
+          var m = t.match(/S\/\s*([0-9]+(?:\.[0-9]{1,2})?)/g);
+          return {tarifa: m ? m[m.length - 1].replace(/\s+/g, '') : null};
+        })()
+    """
+
+    fun setAlcance(titulo: String): String =
+        "(function () { window.__alcance = ${JSONObject.quote(titulo)}; return {ok: true}; })()"
+
+    /** Abre un selector con buscador (Origen / Destino). */
+    fun wizCombo(rotulo: String): String = """
+        (function (r) {
+          $REG
+          var n = norm(r);
+          var c = lista('input,[role=combobox],button,div,span').filter(function (x) {
+            return vis(x) && (norm(x.placeholder || '') === n || norm(x.getAttribute('aria-label') || '') === n ||
+                   (x.children.length === 0 && norm(x.textContent) === n));
+          });
+          if (!c.length) return {estado: 'no_campo'};
+          clic(c[0]); try { c[0].focus(); } catch (e) {}
+          return {estado: 'ok', tag: c[0].tagName.toLowerCase()};
+        })(${JSONObject.quote(rotulo)})
+    """.trimIndent()
+
+    /** Escribe en el buscador que se abrió dentro del selector. */
+    fun wizEscribir(rotulo: String, valor: String): String = """
+        (function (r, v) {
+          $REG
+          var n = norm(r), a = document.activeElement;
+          var el = (a && a.tagName === 'INPUT') ? a : null;
+          if (!el) {
+            var c = lista('input').filter(function (x) { return vis(x) && norm(x.placeholder || '') === n; });
+            el = c.length ? c[c.length - 1] : null;
+          }
+          if (!el) return {estado: 'sin_buscador'};
+          poner(el, v, false);
+          return {estado: 'ok'};
+        })(${JSONObject.quote(rotulo)}, ${JSONObject.quote(valor)})
+    """.trimIndent()
+
+    /** Pulsa una tecla del teclado numérico en pantalla (clave de seguridad). */
+    fun wizTeclado(digito: String): String = """
+        (function (d) {
+          $REG
+          var c = lista('button,[role=button],div,span,td,li,a').filter(function (x) {
+            return vis(x) && (x.textContent || '').trim() === d;
+          });
+          if (!c.length) return {estado: 'no_encontrada'};
+          var b = c.filter(function (x) { return x.tagName === 'BUTTON' || x.getAttribute('role') === 'button'; });
+          clic(b.length ? b[0] : c[0]);
+          return {estado: 'ok'};
+        })(${JSONObject.quote(digito)})
     """.trimIndent()
 
     /** Cierra anuncios/ventanas emergentes (botón «Cerrar» / ×) que tapan la página. */

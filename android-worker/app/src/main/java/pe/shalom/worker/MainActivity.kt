@@ -49,7 +49,7 @@ class MainActivity : Activity() {
         const val API_DEFECTO = "https://shalom-tracking-api-free.onrender.com"
         const val RASTREO_DEFECTO = "https://shalom.com.pe/rastrea"
         const val LOGIN_DEFECTO = "https://shalom.com.pe/rastrea/login"
-        const val REGISTRO_DEFECTO = "https://pro.shalom.pe/home"
+        const val REGISTRO_DEFECTO = "https://pro.shalom.pe/registroindividual"
     }
 
     private lateinit var prefs: SharedPreferences
@@ -395,11 +395,15 @@ class MainActivity : Activity() {
                 is TimeoutCancellationException -> "Tiempo agotado en el teléfono (${limite / 1000} s)"
                 else -> e.message ?: e.javaClass.simpleName
             }
+            val pantalla = try {
+                evaluar("(function () { return {url: location.href, texto: (document.body ? document.body.innerText : '').replace(/\\s+/g, ' ').slice(0, 700)}; })()")
+            } catch (x: Exception) { JSONObject() }
             respuesta.put("ok", false).put("error", msg).put(
                 "datos",
                 JSONObject().put("enviado", regEnviado)
                     .put("fase", if (e is Falla) e.fase else regFase)
                     .put("campos", regCampos)
+                    .put("pantalla", pantalla)
             )
         }
         try {
@@ -460,134 +464,173 @@ class MainActivity : Activity() {
         java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD)
             .replace(Regex("\\p{M}+"), "").lowercase().replace(Regex("\\s+"), " ").trim()
 
-    private fun parecido(a: String, b: String): Boolean {
-        val x = norm(a)
-        val y = norm(b)
-        return x.isNotEmpty() && y.isNotEmpty() && (x == y || x.contains(y) || y.contains(x) ||
-            y.split(" ").filter { it.isNotBlank() }.all { x.contains(it) })
+    private fun compatible(leido: String, esperado: String): Boolean {
+        val l = norm(leido)
+        val e = norm(esperado)
+        if (l.isEmpty()) return false
+        if (!l.contains('*')) return l == e || (e.isNotEmpty() && (l.contains(e) || e.contains(l)))
+        // dato enmascarado por Shalom (MAR*****, ******786): solo se comparan las partes visibles
+        return e.startsWith(l.substringBefore('*')) && e.endsWith(l.substringAfterLast('*'))
     }
 
-    /** Llena un campo; para listas desplegables elige la opción. Devuelve el texto leído. */
-    private suspend fun llenar(rol: String, valor: String, lista: Boolean, obligatorioLista: Boolean): JSONObject {
-        var r = evaluar(Scripts.regCampo(rol, valor, !lista))
-        val est = r.optString("estado")
-        if (est == "ok" && lista && r.optString("tipo") == "texto") {
-            delay(1200)
-            val o = evaluar(Scripts.regElegir(valor))
-            if (o.optString("estado") == "elegida") {
-                delay(600)
-                r.put("elegida", o.optString("texto"))
-            } else if (obligatorioLista) {
-                throw Falla("llenado", "No apareció «$valor» en la lista de ${rol}. Opciones vistas: ${o.optJSONArray("opciones")}")
-            }
+    private suspend fun esperarPaso(esperado: String, segundos: Int = 20) {
+        var ultimo = ""
+        for (i in 0 until segundos * 2) {
+            ultimo = try { evaluar(Scripts.WIZ_PASO).optString("paso") } catch (e: Exception) { "" }
+            if (ultimo == esperado) return
+            cerrarAnuncios()
+            delay(500)
         }
-        if (est == "sin_opcion") throw Falla("llenado", "No hay una opción «$valor» en el campo $rol")
+        throw Falla(esperado, "Esperaba la pantalla «$esperado» y estoy en «$ultimo».")
+    }
+
+    private suspend fun pulsar(texto: String, fase: String) {
+        cerrarAnuncios()
+        val r = evaluar(Scripts.clicTexto(texto))
+        if (r.optString("estado") != "pulsado") throw Falla(fase, "No encontré el botón «$texto».")
+    }
+
+    /** Selector con buscador de Shalom Pro (Origen / Destino): abrir, escribir, elegir y comprobar. */
+    private suspend fun elegirAgencia(rotulo: String, valor: String) {
+        val a = evaluar(Scripts.wizCombo(rotulo))
+        if (a.optString("estado") != "ok") throw Falla("ruta", "No encontré el selector «$rotulo».")
+        delay(900)
+        evaluar(Scripts.wizEscribir(rotulo, valor))
+        delay(1400)
+        val o = evaluar(Scripts.regElegir(valor))
+        if (o.optString("estado") != "elegida")
+            throw Falla("ruta", "No apareció «$valor» en $rotulo. Opciones vistas: ${o.optJSONArray("opciones")}")
+        if (!o.optBoolean("exacta"))
+            throw Falla("ruta", "No hay una opción exacta para «$valor» en $rotulo; la más parecida era «${o.optString("texto")}». Nada se envió.")
+        regCampos.put(rotulo.lowercase(), JSONObject().put("elegida", o.optString("texto")))
+        delay(900)
+    }
+
+    private suspend fun llenarCampo(rol: String, valor: String, fase: String): JSONObject {
+        val r = evaluar(Scripts.regCampo(rol, valor, true))
+        when (r.optString("estado")) {
+            "no_campo" -> throw Falla(fase, "No encontré el campo «$rol».")
+            "sin_opcion" -> throw Falla(fase, "No hay una opción «$valor» en el campo $rol.")
+        }
+        regCampos.put(rol, r)
         return r
     }
 
     private suspend fun registrar(t: JSONObject): JSONObject {
         val confirmar = t.optBoolean("confirmar", false)
         val origen = t.getString("origen")
+        val destino = t.getString("destino")
         val dni = t.getString("dni")
+        val nombres = t.getString("nombres")
+        val partes = t.getString("apellidos").trim().split(Regex("\\s+"))
+        val apPat = partes.first()
+        val apMat = partes.drop(1).joinToString(" ")
         val celular = t.getString("celular")
-        val esperado = mapOf(
-            "dni" to dni, "nombres" to t.getString("nombres"), "apellidos" to t.getString("apellidos"),
-            "celular" to celular, "destino" to t.getString("destino"), "contenido" to t.getString("contenido"),
-            "clave" to t.getString("clave")
-        )
+        val contenido = t.getString("contenido")
+        val clave = t.getString("clave")
+        val paquete = t.optString("paquete", "XXS").ifBlank { "XXS" }.trim()
         val huella = t.optString("huella")
         if (confirmar && huella.isNotBlank() && !t.optBoolean("forzar", false) && huellasHoy().contains(huella))
             throw Falla("duplicado", "Este teléfono ya registró este envío hoy: no se repite (nada se envió).")
+
+        // ---- Paso 0: abrir el registro individual
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
         for (c in t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }) {
-            cerrarAnuncios()
-            val r = evaluar(Scripts.clicTexto(c))
-            if (r.optString("estado") != "pulsado") {
-                // quizá ya estamos en el formulario; se comprueba abajo
-                break
-            }
-            delay(4500)
+            pulsar(c, "abrir"); delay(4500)
         }
-        val vista = evaluar(Scripts.regLeer(origen)).optJSONObject("campos")
-        if (vista?.optJSONObject("dni") == null)
-            throw Falla("abrir", "No encontré el formulario de registro (estoy en ${evaluar(Scripts.regLeer(origen)).optString("url")}). Usa «Inspeccionar formulario».")
-        evaluar(Scripts.REG_LIMPIAR)
+        cerrarAnuncios()
 
-        // 1) Origen y destino (listas con catálogo)
-        regFase = "llenado"
-        val rOrigen = llenar("origen", origen, lista = true, obligatorioLista = true)
-        if (rOrigen.optString("estado") != "no_campo") regCampos.put("origen", rOrigen)
-        regCampos.put("destino", llenar("destino", esperado.getValue("destino"), lista = true, obligatorioLista = true))
+        // ---- Paso 1: tipo de producto (tarjeta de paquete)
+        regFase = "tipo"
+        esperarPaso("tipo")
+        val tarjeta = if (paquete.uppercase() in setOf("XXS", "XS", "S", "M", "L")) "Caja Paquete ${paquete.uppercase()}" else paquete
+        pulsar(tarjeta, "tipo"); delay(900)
+        pulsar("Continuar", "tipo"); delay(1500)
 
-        // 2) DNI: Shalom puede autocompletar el contacto
-        regCampos.put("dni", llenar("dni", dni, lista = true, obligatorioLista = false))
-        delay(2200)
+        // ---- Paso 2: origen y destino
+        regFase = "ruta"
+        esperarPaso("ruta")
+        elegirAgencia("Origen", origen)
+        elegirAgencia("Destino", destino)
+        val tarifa = evaluar(Scripts.WIZ_TARIFA).optString("tarifa")
+        regCampos.put("tarifa", tarifa)
+        pulsar("Continuar", "ruta"); delay(1500)
 
-        // 3) Datos del destinatario (si el contacto es de solo lectura y no coincide, se detiene)
-        for (rol in listOf("nombres", "apellidos", "celular")) {
-            val r = llenar(rol, esperado.getValue(rol), lista = false, obligatorioLista = false)
-            if (r.optString("estado") == "solo_lectura" && !parecido(r.optString("leido"), esperado.getValue(rol)))
-                throw Falla("llenado", "El DNI ya existe con otro $rol: «${r.optString("leido")}» (no coincide con «${esperado.getValue(rol)}»). Revisa el contacto.")
-            regCampos.put(rol, r)
+        // ---- Paso 3: datos de quien recibe (el remitente ya viene con tu cuenta)
+        regFase = "destinatario"
+        esperarPaso("destinatario")
+        evaluar(Scripts.setAlcance("quien recibira"))
+        llenarCampo("dni", dni, "destinatario")
+        delay(2600)   // Shalom puede autocompletar el contacto por DNI (datos enmascarados y bloqueados)
+        val pedidos = mutableListOf("nombres" to nombres, "apellidoP" to apPat)
+        if (apMat.isNotBlank()) pedidos.add("apellidoM" to apMat)
+        pedidos.add("celular" to celular)
+        for ((rol, valor) in pedidos) {
+            val r = llenarCampo(rol, valor, "destinatario")
+            if (r.optString("estado") == "solo_lectura" && !compatible(r.optString("leido"), valor))
+                throw Falla("destinatario", "El DNI ya existe con otro $rol: «${r.optString("leido")}» (no coincide con «$valor»). Revisa el contacto; nada se envió.")
         }
-
-        // 4) Contenido, paquete, clave, referencia
-        regCampos.put("contenido", llenar("contenido", esperado.getValue("contenido"), lista = true, obligatorioLista = false))
-        val paquete = t.optString("paquete", "XXS").ifBlank { "XXS" }
-        var rp = evaluar(Scripts.regCampo("paquete", paquete, false))
-        if (rp.optString("estado") == "no_campo") rp = evaluar(Scripts.regPaquete(paquete))
-        regCampos.put("paquete", rp)
-        regCampos.put("clave", llenar("clave", esperado.getValue("clave"), lista = false, obligatorioLista = false))
-        val ref = t.optString("referencia")
-        if (ref.isNotBlank() && ref != "null") regCampos.put("referencia", evaluar(Scripts.regCampo("referencia", ref, true)))
-        delay(800)
-
-        // 5) Verificación: lo escrito debe ser lo pedido
-        val leido = evaluar(Scripts.regLeer(origen))
-        val campos = leido.optJSONObject("campos") ?: JSONObject()
+        delay(600)
+        val leido = evaluar(Scripts.regLeer(origen)).optJSONObject("campos") ?: JSONObject()
         val faltan = mutableListOf<String>()
-        for ((rol, valor) in esperado) {
-            val c = campos.optJSONObject(rol)
-            if (c == null) { faltan.add("$rol (no encontré el campo)"); continue }
-            val v = c.optString("valor")
-            val ok = if (rol == "clave" || rol == "dni" || rol == "celular") v.trim() == valor else parecido(v, valor)
-            if (!ok) faltan.add("$rol: leí «$v» y esperaba «$valor»")
+        for ((rol, valor) in listOf("dni" to dni) + pedidos) {
+            val v = leido.optJSONObject(rol)?.optString("valor") ?: ""
+            if (!compatible(v, valor)) faltan.add("$rol: leí «$v» y esperaba «$valor»")
         }
-        val rOr = campos.optJSONObject("origen")
-        val origenOk = if (rOr != null) parecido(rOr.optString("valor"), origen) else leido.optBoolean("origen_en_pagina")
-        if (!origenOk) faltan.add("origen: no pude confirmar «$origen» en el formulario")
-        regCampos.put("lectura", campos)
+        regCampos.put("lectura_destinatario", leido)
         if (faltan.isNotEmpty()) throw Falla("verificacion", "El formulario no quedó como se pidió → " + faltan.joinToString("; "))
+        evaluar(Scripts.setAlcance(""))
+        pulsar("Continuar", "destinatario"); delay(1500)
 
-        val datos = JSONObject().put("fase", "llenado").put("enviado", false).put("campos", regCampos).put("url", leido.optString("url"))
-        if (!confirmar) return datos        // MODO PRUEBA: nunca se pulsa el botón final
+        // ---- Paso 4: declaración jurada y clave de seguridad
+        regFase = "declaracion"
+        esperarPaso("declaracion")
+        val rc = evaluar(Scripts.regCampo("contenido", contenido, false))
+        if (rc.optString("estado") != "ok") throw Falla("declaracion", "No pude elegir «$contenido» en la declaración jurada (${rc.optString("estado")}).")
+        regCampos.put("contenido", rc)
+        delay(600)
+        for (d in clave) {
+            val k = evaluar(Scripts.wizTeclado(d.toString()))
+            if (k.optString("estado") != "ok") throw Falla("declaracion", "No encontré la tecla «$d» del teclado de clave.")
+            delay(400)
+        }
+        delay(400)
+        val fin = evaluar(Scripts.regLeer(origen)).optJSONObject("campos") ?: JSONObject()
+        val vClave = fin.optJSONObject("clave")?.optString("valor") ?: ""
+        val vCont = fin.optJSONObject("contenido")?.optString("valor") ?: ""
+        if (!compatible(vCont, contenido)) throw Falla("verificacion", "La declaración quedó en «$vCont» y esperaba «$contenido».")
+        if (vClave.length != 4) throw Falla("verificacion", "La clave de seguridad no quedó de 4 dígitos (leí ${vClave.length}).")
+        regCampos.put("lectura_final", fin)
 
-        // 6) MODO REAL: pulsar el botón final y esperar la confirmación
+        val datos = JSONObject().put("fase", "listo_para_enviar").put("enviado", false)
+            .put("campos", regCampos).put("tarifa", tarifa)
+        if (!confirmar) return datos        // MODO PRUEBA: nunca se pulsa el botón final («Continuar» de esta pantalla)
+
+        // ---- Paso 5 (modo real): «Continuar» registra el envío
         regFase = "envio"
-        val e = evaluar(Scripts.REG_ENVIAR)
-        if (e.optString("estado") != "enviado")
-            throw Falla("envio", "No pulsé el botón final (${e.optString("estado")}): ${e.optJSONArray("botones")}. Nada se envió.")
+        cerrarAnuncios()
+        val e = evaluar(Scripts.clicTexto("Continuar"))
+        if (e.optString("estado") != "pulsado") throw Falla("envio", "No encontré el botón final «Continuar». Nada se envió.")
         regEnviado = true
         if (huella.isNotBlank()) guardarHuella(huella)
-        datos.put("enviado", true).put("fase", "enviado").put("boton", e.optString("boton"))
+        datos.put("enviado", true).put("fase", "enviado")
         var res = JSONObject()
-        var dialogoAceptado = false
-        for (i in 0 until 30) {
+        for (i in 0 until 45) {
             delay(1000)
-            if (!dialogoAceptado) {
-                val d = evaluar(Scripts.REG_CONFIRMAR_DIALOGO)
-                if (d.optString("estado") == "aceptado") { dialogoAceptado = true; datos.put("dialogo", d.optString("boton")); continue }
+            if (evaluar(Scripts.WIZ_PASO).optString("paso") == "resultado") {
+                delay(1200)
+                res = evaluar(Scripts.regResultado(dni, celular))
+                break
             }
-            res = evaluar(Scripts.regResultado(dni, celular))
-            if (res.optString("n_registro").isNotBlank() && res.optString("n_registro") != "null") break
-            if ((res.optJSONArray("errores")?.length() ?: 0) > 0 && i > 2) break
+            val er = evaluar(Scripts.regResultado(dni, celular))
+            if ((er.optJSONArray("errores")?.length() ?: 0) > 0 && i > 3) { res = er; break }
         }
         datos.put("respuesta", res)
         val n = res.optString("n_registro")
         if (n.isNotBlank() && n != "null") return datos.put("n_registro", n)
         val errs = res.optJSONArray("errores")
         if (errs != null && errs.length() > 0) throw Falla("envio", "Shalom mostró un aviso tras enviar: ${errs.optString(0)}")
-        return datos   // se envió pero sin número legible → el servidor lo marca como "incierto"
+        return datos   // se envió pero sin número legible → el servidor lo marca como «incierto»
     }
 }
