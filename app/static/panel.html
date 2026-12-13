@@ -292,7 +292,6 @@ nav button:hover{background:var(--surface-2)}
   <nav aria-label="Navegación principal">
     <div class="navgroup">Desarrolladores</div>
     <button data-tab="documentacion"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4z"/><path d="M20 4h-3a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h2z"/></svg></span><span>Documentación</span></button>
-    <button data-tab="clientes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M18 14a5 5 0 0 1 3 5v1"/></svg></span><span>Portal de clientes</span></button>
     <div class="navgroup">Operaciones</div>
     <button data-tab="resumen" class="on"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>Resumen</span></button>
     <button data-tab="diagnostico"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span>Diagnóstico</span></button>
@@ -328,14 +327,14 @@ X-API-Key: TU_API_KEY</pre></div>
 }</pre><div class="endpoint"><span class="method get">GET</span><code>/api/v1/lotes/{lote_id}</code></div><div class="endpoint"><span class="method get">GET</span><code>/api/v1/lotes/{lote_id}/csv</code></div><div class="docnote">Los lotes se mantienen en memoria y pueden perderse si el servicio se reinicia.</div><a class="btn" href="#masivo" data-portal-tab="masivo">Abrir rastreo masivo</a></div>
     <div class="card" id="doc-status"><h2>Estado y diagnóstico</h2><div class="endpoint"><span class="method get">GET</span><code>/health</code></div><div class="endpoint"><span class="method get">GET</span><code>/api/v1/estado</code></div><p>Consulta la disponibilidad y los indicadores del servicio. Los códigos HTTP indican el resultado de la solicitud: 2xx para éxito, 4xx para errores de solicitud o acceso, y 5xx para errores del servicio.</p><a class="btn" href="/docs">Ver esquemas completos en Swagger ↗</a></div>
   </div>
-  <aside class="docaside"><b>En esta página</b><a href="#doc-inicio">Primeros pasos</a><a href="#doc-auth">Autenticación</a><a href="#doc-track">Rastreo individual</a><a href="#doc-batch">Rastreo masivo</a><a href="#doc-status">Estado y diagnóstico</a></aside>
+  <aside class="docaside"><b>En esta página</b><a href="#doc-inicio">Primeros pasos</a><a href="#doc-auth">Autenticación</a><a href="#doc-track">Rastreo individual</a><a href="#doc-batch">Rastreo masivo</a><a href="#doc-status">Estado y diagnóstico</a><a href="#doc-portal">Portal de clientes</a></aside>
   </div>
-</section>
-<section id="clientes">
-  <div class="pagehead"><p class="eyebrow">Acceso de negocios</p><h2>Portal de clientes</h2><p>Consulta privada de órdenes, resultados y errores. Cada negocio accede con su propia llave API.</p></div>
-  <div class="client-portal-shell">
-    <div class="client-portal-head"><div><strong>Área privada de clientes</strong><span>Sesión aislada por llave API</span></div><span class="client-secure">● Conexión segura</span></div>
-    <iframe id="clientPortalFrame" title="Portal privado de clientes" src="/portal-cliente?embedded=1" loading="lazy" referrerpolicy="same-origin"></iframe>
+  <div class="card" id="doc-portal">
+    <div class="pagehead"><p class="eyebrow">Área privada integrada</p><h2>Portal de clientes</h2><p>Accede con tu llave API para consultar tus órdenes, resultados, estados y posibles errores sin salir de esta documentación.</p></div>
+    <div class="client-portal-shell">
+      <div class="client-portal-head"><div><strong>Área privada de clientes</strong><span>Acceso individual y datos separados por negocio</span></div><span class="client-secure">● Acceso protegido</span></div>
+      <iframe id="clientPortalFrame" title="Portal de clientes integrado" src="/portal-cliente?embedded=1" loading="lazy" referrerpolicy="same-origin"></iframe>
+    </div>
   </div>
 </section>
 <!-- RESUMEN -->
@@ -602,10 +601,10 @@ function analizar(est, dbg){
       else if (tasa < 90) add("aviso", `${tasa}% de consultas exitosas`, `${c.error||0} errores de ${total}.`, "Revisa los errores en el Historial.");
       else add("ok", `${tasa}% de consultas exitosas`, `${total} consultas desde el último reinicio.`);
       if (c["error:ShalomError"] && (est.eventos||[]).some(e=>e.status===504))
-        add("critico","Consultas cortadas por tiempo (504)","El navegador no termina dentro del límite. Render Free solo da 0.1 CPU.","Mover el servicio a un hosting con más CPU (p. ej. Hugging Face Spaces, 2 CPU gratis) o subir BROWSER_TOTAL_TIMEOUT_S.");
+        add("critico","Consultas cortadas por tiempo (504)","El navegador no termina dentro del límite. El entorno actual dispone de recursos limitados.","Mover el servicio a un hosting con mayor capacidad de procesamiento o subir BROWSER_TOTAL_TIMEOUT_S.");
       if (c["error:BloqueoDetectado"]) add("critico","Shalom bloqueó consultas", `${c["error:BloqueoDetectado"]} consultas rechazadas por verificación de seguridad.`, "Configura SHALOM_EMAIL y SHALOM_PASSWORD para buscar con sesión de Shalom Pro.");
       const lentas = (est.eventos||[]).filter(e=>e.ok && !e.desde_cache && e.duracion_ms>30000).length;
-      if (lentas) add("aviso", `${lentas} consultas lentas (> 30 s)`, "Las consultas con navegador son lentas en el plan gratuito.", "La caché de 10 min evita repetirlas; más CPU las acelera.");
+      if (lentas) add("aviso", `${lentas} consultas lentas (> 30 s)`, "Las consultas con navegador pueden requerir más tiempo de procesamiento.", "La caché de 10 min evita repetirlas; una mayor capacidad de procesamiento puede acelerarlas.");
     } else add("info","Aún no hay consultas","Los contadores se reinician cada vez que Render reinicia o duerme el servicio.","Usa la pestaña «Probar rastreo».");
     const w = est.worker||{};
     if (!w.configurado) add("critico","Falta WORKER_KEY en Render","Sin esa clave el teléfono no puede conectarse.","Agrega WORKER_KEY en Render → Environment y ponla en la app.");
