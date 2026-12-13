@@ -302,7 +302,7 @@ nav button:hover{background:var(--surface-2)}
   <div class="docshero" id="intro"><p class="eyebrow">API REST · v1</p><h2>Shalom Tracking API</h2><p>Consulta individual, seguimiento por lotes y monitoreo del servicio en un solo portal.</p><div class="btns"><a class="btn" href="/docs">Explorar API interactiva ↗</a><a class="btn" href="#rastreo" data-portal-tab="rastreo">Ir al rastreo individual</a></div></div>
   <div class="doclayout">
   <div class="doccontent">
-    <div class="card" id="doc-inicio"><h2>Primeros pasos</h2><p>Utiliza la URL base del servicio y realiza solicitudes HTTP con contenido JSON. Consulta Swagger para conocer todos los parámetros y esquemas vigentes.</p><div class="codeheader"><span>URL base</span><button type="button" data-copy="doc-base">Copiar</button></div><pre id="doc-base">https://shalom-tracking-api-free.onrender.com</pre><div class="docnote">Usa la API únicamente para consultar envíos propios o autorizados.</div></div>
+    <div class="card" id="doc-inicio"><h2>Primeros pasos</h2><p>Utiliza la URL base del servicio y realiza solicitudes HTTP con contenido JSON. Consulta Swagger para conocer todos los parámetros y esquemas vigentes.</p><div class="codeheader"><span>URL base</span><button type="button" data-copy="doc-base">Copiar</button></div><pre id="doc-base">https://shalom-tracking-api-free.onrender.com</pre><div class="docnote">Usa la API únicamente para consultar envíos propios o autorizados.</div><p>Portal de clientes: <a href="/portal-cliente">iniciar sesión y revisar órdenes completadas y posibles errores</a>. Entrega al cliente su llave API y este enlace.</p></div>
     <div class="card" id="doc-auth"><h2>Autenticación</h2><p>Si el servidor tiene configurada una clave de API, envíala en la cabecera X-API-Key. No publiques ni compartas tu clave en código de cliente.</p><div class="codeheader"><span>HTTP headers</span><button type="button" data-copy="doc-header">Copiar</button></div><pre id="doc-header">Content-Type: application/json
 X-API-Key: TU_API_KEY</pre></div>
     <div class="card" id="doc-track"><h2>Rastreo individual</h2><div class="endpoint"><span class="method post">POST</span><code>/api/v1/rastreo</code></div><p>Envía el número y el código de orden. La respuesta incluye el estado, agencias, movimientos y otros detalles disponibles.</p><div class="codeheader"><span>cURL · ejemplo con valores ficticios</span><button type="button" data-copy="doc-curl">Copiar</button></div><pre id="doc-curl">curl -X POST 'https://shalom-tracking-api-free.onrender.com/api/v1/rastreo' \
@@ -499,10 +499,12 @@ X-API-Key: TU_API_KEY</pre></div>
   </div>
   <div class="card">
     <h2>Llaves por aplicación</h2>
-    <p class="sub">Una llave distinta para cada web o tienda (Shopify, etc.), con permisos y límite por minuto. Se definen en la variable <code>API_KEYS</code> de Render: <code>nombre:clave:permisos:límite</code>, separadas por «;». Permisos: rastreo, registro, admin.</p>
+    <p class="sub">Crea una llave por negocio: escribe su nombre, genera la clave y copia la línea resultante en Render → Environment → API_KEYS. El cliente inicia sesión en el portal y solo ve sus propias órdenes y errores.</p>
+    <label for="nombreNegocio">Nombre del negocio</label><input id="nombreNegocio" maxlength="80" placeholder="Ej. Tienda Rosy">
+    <label for="limiteNegocio">Límite de consultas por minuto</label><input id="limiteNegocio" type="number" min="1" max="600" value="60">
     <div class="btns">
       <button class="btn" id="btnVerClaves">Ver llaves y uso</button>
-      <button class="btn" id="btnNuevaClave">Generar clave nueva</button>
+      <button class="btn" id="btnNuevaClave">Generar llave para el negocio</button>
     </div>
     <pre id="claveOut" style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono);margin:10px 0 0;max-height:260px;overflow:auto"></pre>
   </div>
@@ -1150,7 +1152,7 @@ $("#btnInforme").onclick=copiarInforme;
 $("#btnRastrear").onclick=rastrear;
 $("#btnRefrescar").onclick=cargarEstado;
 $("#btnVerClaves").onclick=async()=>{ const r=await api("/api/v1/claves"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
-$("#btnNuevaClave").onclick=async()=>{ const r=await api("/api/v1/claves/nueva"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
+$("#btnNuevaClave").onclick=async()=>{ const nombre=$("#nombreNegocio").value.trim(),limite=Number($("#limiteNegocio").value||60);if(!nombre){toast("Escribe el nombre del negocio");return;}const r=await api("/api/v1/claves/nueva",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre_negocio:nombre,limite_por_minuto:limite})});$("#claveOut").textContent=r.ok?JSON.stringify(r.data,null,2):"No se pudo: "+(r.data?.error||r.data?.detail||r.status); };
 $("#btnKey").onclick=()=>{ store.set("apiKey",$("#key").value.trim()); toast("Clave guardada"); cargarEstado(); };
 $("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
 
