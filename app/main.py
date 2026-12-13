@@ -13,6 +13,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.config import settings
 from app.schemas import (
@@ -54,6 +55,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
+    docs_url=None,
+    redoc_url=None,
     title=settings.app_nombre,
     version=settings.version,
     description=(
@@ -145,6 +148,69 @@ async def manejar_general(_: Request, exc: Exception):
         content=ErrorResponse(error="Error interno", detalle=type(exc).__name__).model_dump(),
     )
 
+
+@app.get("/docs", include_in_schema=False)
+async def documentacion():
+    pagina = get_swagger_ui_html(
+        openapi_url=app.openapi_url,
+        title="Shalom Tracking API · Documentación técnica",
+        swagger_ui_parameters={
+            "docExpansion": "none",
+            "filter": True,
+            "displayRequestDuration": True,
+            "persistAuthorization": True,
+            "defaultModelsExpandDepth": -1,
+            "operationsSorter": "alpha",
+            "tagsSorter": "alpha",
+        },
+    )
+    html = pagina.body.decode("utf-8")
+    estilos = """
+    <style>
+      :root { --rojo:#b5122b; --rojo-oscuro:#850d20; --tinta:#202938; --fondo:#f5f6f8; }
+      html { background:var(--fondo); }
+      body { margin:0; background:var(--fondo); color:var(--tinta); font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif; }
+      .swagger-ui { max-width:1180px; margin:0 auto; padding:0 22px 48px; }
+      .swagger-ui .topbar { background:linear-gradient(115deg,var(--rojo-oscuro),var(--rojo)); padding:17px 0; box-shadow:0 5px 18px #650d1c22; }
+      .swagger-ui .topbar .wrapper { max-width:1180px; padding:0 22px; }
+      .swagger-ui .topbar-wrapper { display:flex; align-items:center; }
+      .swagger-ui .topbar-wrapper:after { content:"DOCUMENTACIÓN TÉCNICA · PERÚ"; color:#fff; font-size:12px; font-weight:700; letter-spacing:1.5px; margin-left:18px; opacity:.9; }
+      .swagger-ui .topbar a { display:none; }
+      .swagger-ui .info { margin:34px 0 26px; padding:28px 30px; background:#fff; border:1px solid #e7e8ec; border-left:6px solid var(--rojo); border-radius:16px; box-shadow:0 8px 28px #1822300a; }
+      .swagger-ui .info .title { color:var(--tinta); font-size:30px; font-weight:800; }
+      .swagger-ui .info .title small { background:var(--rojo)!important; color:#fff!important; border:0!important; border-radius:6px; }
+      .swagger-ui .info p, .swagger-ui .info li { color:#596273; font-size:15px; }
+      .swagger-ui .scheme-container { margin:18px 0 24px; padding:16px 20px; background:#fff; border:1px solid #e7e8ec; border-radius:12px; box-shadow:none; }
+      .swagger-ui .opblock-tag { margin:24px 0 12px; padding:13px 16px; color:var(--tinta); background:#fff; border:1px solid #e5e7eb; border-left:5px solid var(--rojo); border-radius:10px; font-size:19px; font-weight:750; }
+      .swagger-ui .opblock { margin:0 0 12px; border-radius:11px; overflow:hidden; box-shadow:0 3px 12px #1720330b; }
+      .swagger-ui .opblock .opblock-summary { padding:9px 12px; }
+      .swagger-ui .opblock .opblock-summary-method { min-width:86px; border-radius:7px; font-weight:800; }
+      .swagger-ui .opblock.opblock-get { border-color:#c9d5e5; background:#f6f8fb; }
+      .swagger-ui .opblock.opblock-get .opblock-summary-method { background:#526b8c; }
+      .swagger-ui .opblock.opblock-post { border-color:#dcaab3; background:#fff7f8; }
+      .swagger-ui .opblock.opblock-post .opblock-summary-method { background:var(--rojo); }
+      .swagger-ui .opblock.opblock-put { border-color:#d9b98b; background:#fffaf2; }
+      .swagger-ui .opblock.opblock-put .opblock-summary-method { background:#a66b1e; }
+      .swagger-ui .opblock.opblock-delete { border-color:#dcaab3; background:#fff7f8; }
+      .swagger-ui .opblock.opblock-delete .opblock-summary-method { background:var(--rojo-oscuro); }
+      .swagger-ui .btn.execute { background:var(--rojo); border-color:var(--rojo); color:white; border-radius:7px; }
+      .swagger-ui .btn.execute:hover { background:var(--rojo-oscuro); }
+      .swagger-ui .btn.authorize { color:var(--rojo); border-color:var(--rojo); border-radius:7px; }
+      .swagger-ui .btn.authorize svg { fill:var(--rojo); }
+      .swagger-ui input, .swagger-ui select, .swagger-ui textarea { border-radius:7px; }
+      .swagger-ui section.models { border:1px solid #e5e7eb; border-radius:10px; background:#fff; }
+      @media(max-width:600px) {
+        .swagger-ui { padding:0 12px 30px; }
+        .swagger-ui .info { padding:20px 17px; margin-top:18px; }
+        .swagger-ui .info .title { font-size:23px; }
+        .swagger-ui .topbar-wrapper:after { font-size:9px; letter-spacing:.8px; margin-left:10px; }
+        .swagger-ui .opblock .opblock-summary { padding:8px; }
+        .swagger-ui .opblock .opblock-summary-method { min-width:66px; }
+      }
+    </style>
+    """
+    html = html.replace("</head>", estilos + "</head>")
+    return HTMLResponse(html, headers={"Cache-Control":"no-store"})
 
 @app.get("/", tags=["Sistema"])
 async def raiz():
