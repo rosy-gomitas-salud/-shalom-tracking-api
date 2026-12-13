@@ -525,7 +525,7 @@ class MainActivity : Activity() {
         val partes = t.getString("apellidos").trim().split(Regex("\\s+"))
         val apPat = partes.first()
         val apMat = partes.drop(1).joinToString(" ")
-        val celular = t.getString("celular")
+        val celular = t.optString("celular").let { if (it == "null") "" else it }
         val contenido = t.getString("contenido")
         val clave = t.getString("clave")
         val paquete = t.optString("paquete", "XXS").ifBlank { "XXS" }.trim()
@@ -565,7 +565,7 @@ class MainActivity : Activity() {
         delay(2600)   // Shalom puede autocompletar el contacto por DNI (datos enmascarados y bloqueados)
         val pedidos = mutableListOf("nombres" to nombres, "apellidoP" to apPat)
         if (apMat.isNotBlank()) pedidos.add("apellidoM" to apMat)
-        pedidos.add("celular" to celular)
+        if (celular.isNotBlank()) pedidos.add("celular" to celular)
         for ((rol, valor) in pedidos) {
             val r = llenarCampo(rol, valor, "destinatario")
             if (r.optString("estado") == "solo_lectura" && !compatible(r.optString("leido"), valor))
@@ -578,6 +578,8 @@ class MainActivity : Activity() {
             val v = leido.optJSONObject(rol)?.optString("valor") ?: ""
             if (!compatible(v, valor)) faltan.add("$rol: leí «$v» y esperaba «$valor»")
         }
+        if (celular.isBlank() && (leido.optJSONObject("celular")?.optString("valor") ?: "").isBlank())
+            faltan.add("celular: no lo indicaste y el contacto no lo trae")
         regCampos.put("lectura_destinatario", leido)
         if (faltan.isNotEmpty()) throw Falla("verificacion", "El formulario no quedó como se pidió → " + faltan.joinToString("; "))
         evaluar(Scripts.setAlcance(""))

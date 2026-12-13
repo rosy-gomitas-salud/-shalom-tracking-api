@@ -59,7 +59,7 @@ class RegistroItem(BaseModel):
     dni: str = Field(..., pattern=r"^\d{8}$")
     nombres: str = Field(..., min_length=1, max_length=80)
     apellidos: str = Field(..., min_length=1, max_length=80)
-    celular: str = Field(..., pattern=r"^\d{9}$")
+    celular: str | None = Field(None, pattern=r"^\d{9}$")
     contenido: str = Field(..., min_length=2, max_length=80)
     clave: str = Field(..., pattern=r"^\d{4}$")
     paquete: str = Field("XXS", max_length=20)

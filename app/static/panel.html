@@ -424,8 +424,8 @@ X-API-Key: TU_API_KEY</pre></div>
       <span id="regOrigenActual" class="sub" style="align-self:center;margin:0"></span>
     </div>
     <label for="regDatos">Envíos (una línea por envío, columnas desde Excel)</label>
-    <textarea id="regDatos" rows="7" autocomplete="off" placeholder="DNI&#9;Nombres&#9;Apellidos&#9;Celular&#9;Destino&#9;Contenido&#9;Clave&#9;Paquete (opcional)" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
-    <p class="sub" style="margin:6px 0 10px">Orden de columnas: DNI · Nombres · Apellidos · Celular · Destino · Contenido · Clave (4 dígitos) · Paquete (por defecto XXS). Separadas por tabulación, «;» o «|».</p>
+    <textarea id="regDatos" rows="7" autocomplete="off" placeholder="81040023, María Rocío Niquin Vasquez, Chao, Bisutería, 1012" style="width:100%;font:13px/1.5 var(--mono);padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);resize:vertical"></textarea>
+    <p class="sub" style="margin:6px 0 10px">Por línea: DNI, nombre completo (o nombres y apellidos por separado), destino, contenido y clave de 4 dígitos. El celular (9 dígitos) y el paquete (XXS por defecto) son opcionales: si el DNI ya existe en Shalom, el celular se completa solo. Sirven comas, «;», «|» o tabulaciones.</p>
     <label for="regModoSel">Modo</label>
     <select id="regModoSel" style="width:100%;font:inherit;padding:11px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);margin-bottom:10px">
       <option value="prueba">Prueba: llena el formulario, no lo envía (recomendado)</option>
@@ -968,16 +968,34 @@ async function regFijar(){
   if(r.ok){ $("#regOrigen").value = r.data.origen; toast("Origen fijado"); regConfig(); }
   else toast(r.data?.detail || r.data?.error || "No se pudo fijar el origen");
 }
+function regNombre(txt){
+  const w = txt.trim().split(/\s+/).filter(Boolean);
+  if(w.length<2) return null;
+  if(w.length===2) return [w[0],w[1]];
+  if(w.length===3) return [w[0], w[1]+" "+w[2]];
+  return [w.slice(0,2).join(" "), w.slice(2).join(" ")];
+}
 function regParsear(){
   const lineas = $("#regDatos").value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
   const filas = [], invalidas = [];
   lineas.forEach((l,n)=>{
-    if(/^dni\b/i.test(l) && n===0) return;           // encabezado
-    const c = l.split(/\t|;|\|/).map(x=>x.trim());
-    const [dni,nombres,apellidos,celular,destino,contenido,clave,paquete] = c;
-    const ok = /^\d{8}$/.test(dni||"") && nombres && apellidos && /^\d{9}$/.test(celular||"") && destino && contenido && /^\d{4}$/.test(clave||"");
-    if(!ok){ invalidas.push(n+1); return; }
-    filas.push({dni,nombres,apellidos,celular,destino,contenido,clave,paquete:(paquete||"XXS")});
+    if(/^dni\b/i.test(l) && n===0) return;                 // encabezado
+    const tokens = l.split(/\t|;|\||,/).map(x=>x.trim()).filter(Boolean);
+    let dni, cel, clave, paquete; const texto = [];
+    tokens.forEach(t=>{
+      if(!dni && /^\d{8}$/.test(t)) dni = t;
+      else if(!cel && /^9\d{8}$/.test(t)) cel = t;
+      else if(!clave && /^\d{4}$/.test(t)) clave = t;
+      else if(!paquete && /^(xxs|xs|s|m|l|sobre)$/i.test(t)) paquete = t.toUpperCase();
+      else texto.push(t);
+    });
+    let nombres, apellidos, destino, contenido;
+    if(texto.length===3){ const nm = regNombre(texto[0]); if(nm){ [nombres,apellidos] = nm; } destino = texto[1]; contenido = texto[2]; }
+    else if(texto.length===4){ [nombres,apellidos,destino,contenido] = texto; }
+    if(!(dni && clave && nombres && apellidos && destino && contenido)){ invalidas.push(n+1); return; }
+    const f = {dni,nombres,apellidos,destino,contenido,clave,paquete:(paquete||"XXS")};
+    if(cel) f.celular = cel;
+    filas.push(f);
   });
   return {filas, invalidas};
 }
@@ -991,7 +1009,7 @@ function regBotones(){
 async function regRevisar(){
   const {filas, invalidas} = regParsear();
   R.filas = [];
-  if(!filas.length){ regAviso(invalidas.length? `No hay líneas válidas. Revisa las líneas: ${invalidas.join(", ")} (DNI 8 dígitos, celular 9, clave 4).` : "Pega al menos un envío."); regBotones(); return; }
+  if(!filas.length){ regAviso(invalidas.length? `No hay líneas válidas. Revisa las líneas: ${invalidas.join(", ")} (necesita DNI de 8 dígitos, nombre, destino, contenido y clave de 4).` : "Pega al menos un envío."); regBotones(); return; }
   const r = await api("/api/v1/registros/validar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({registros:filas,modo:"prueba"}),timeout:30000});
   if(!r.ok){ regAviso("No se pudo revisar: "+(r.data?.detail||r.data?.error||r.error||("HTTP "+r.status))); regBotones(); return; }
   const p = r.data.problemas||[];
