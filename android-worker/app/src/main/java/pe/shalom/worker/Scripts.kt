@@ -310,7 +310,7 @@ object Scripts {
     fun regElegir(valor: String): String = """
         (function (v) {
           $REG
-          var SEL = '[role=option],mat-option,.dropdown-item,.autocomplete-item,.ng-option,.select2-results__option,' +
+          var SEL = '.multiselect__option,.multiselect__element,[role=option],mat-option,.dropdown-item,.autocomplete-item,.ng-option,.select2-results__option,' +
                     '.vs__dropdown-option,.p-autocomplete-item,.p-dropdown-item,.suggestion,ul.dropdown-menu li,ul[role=listbox] li';
           var ops = lista(SEL).filter(vis);
           if (!ops.length) {

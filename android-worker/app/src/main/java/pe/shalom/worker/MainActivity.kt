@@ -505,8 +505,13 @@ class MainActivity : Activity() {
         if (!abierto) throw Falla("ruta", "Toqué «$rotulo» pero no se abrió el buscador de agencias.")
         val w = evaluar(Scripts.wizEscribir(rotulo, valor))
         if (w.optString("estado") != "ok") throw Falla("ruta", "No pude escribir en el buscador de $rotulo.")
-        delay(2200)
-        val o = evaluar(Scripts.regElegir(valor))
+        // La lista de Shalom tarda en aparecer tras escribir: reintenta hasta ~15 s.
+        var o = JSONObject().put("estado", "sin_opcion")
+        for (i in 0 until 12) {
+            delay(1300)
+            o = evaluar(Scripts.regElegir(valor))
+            if (o.optString("estado") == "elegida") break
+        }
         if (o.optString("estado") != "elegida") {
             val sondeo = try { evaluar(Scripts.wizSondeo(valor)).toString().take(900) } catch (e: Exception) { "?" }
             throw Falla("ruta", "No apareció «$valor» en $rotulo. Opciones vistas: ${o.optJSONArray("opciones")} · Sondeo: $sondeo")
