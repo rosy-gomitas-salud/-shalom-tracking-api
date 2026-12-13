@@ -423,6 +423,15 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Cierra los anuncios emergentes de Shalom Pro (hasta 3 seguidos). */
+    private suspend fun cerrarAnuncios() {
+        repeat(3) {
+            val r = try { evaluar(Scripts.CERRAR_ANUNCIOS) } catch (e: Exception) { return }
+            if (r.optInt("cerrados") == 0) return
+            delay(1000)
+        }
+    }
+
     private suspend fun inspeccionar(t: JSONObject): JSONObject {
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
@@ -430,6 +439,7 @@ class MainActivity : Activity() {
         val pasos = JSONArray()
         val clics = t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }
         for (c in clics) {
+            cerrarAnuncios()
             val r = evaluar(Scripts.clicTexto(c))
             pasos.put(JSONObject().put("clic", c).put("resultado", r.optString("estado")).put("detalle", r))
             delay(4500)
@@ -491,6 +501,7 @@ class MainActivity : Activity() {
         regFase = "abrir"
         abrirConSesion(t.optString("url_registro").ifBlank { urlRegistro() })
         for (c in t.optString("clic").split("|").map { it.trim() }.filter { it.isNotEmpty() && it != "null" }) {
+            cerrarAnuncios()
             val r = evaluar(Scripts.clicTexto(c))
             if (r.optString("estado") != "pulsado") {
                 // quizá ya estamos en el formulario; se comprueba abajo

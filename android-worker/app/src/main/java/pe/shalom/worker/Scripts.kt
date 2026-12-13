@@ -411,6 +411,17 @@ object Scripts {
         })(${JSONObject.quote(dni)}, ${JSONObject.quote(celular)})
     """.trimIndent()
 
+    /** Cierra anuncios/ventanas emergentes (botón «Cerrar» / ×) que tapan la página. */
+    const val CERRAR_ANUNCIOS = """
+        (function () {
+          function vis(e) { return !!e && (e.offsetParent !== null || e.getClientRects().length > 0); }
+          var q = Array.prototype.slice.call(document.querySelectorAll(
+            '[aria-label="Cerrar"],[aria-label="cerrar"],[aria-label="Close"],[aria-label="close"],button.close,.modal-close,.btn-close')).filter(vis);
+          q.forEach(function (b) { try { b.click(); } catch (e) {} });
+          return {cerrados: q.length};
+        })()
+    """
+
     const val REG_LIMPIAR = """
         (function () { window.__shalomCapturas = []; window.__shalomRed = []; return {ok: true}; })()
     """
