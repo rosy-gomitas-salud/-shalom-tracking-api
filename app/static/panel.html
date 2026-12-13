@@ -701,14 +701,18 @@ X-API-Key: TU_API_KEY</pre></div>
   </div>
   <div class="card">
     <h2>Llaves por aplicación</h2>
-    <p class="sub">Genera una llave para tu aplicación. El resultado muestra únicamente la KEY que usarás en tu aplicación y la variable API_KEYS que debes guardar en Render.</p>
+    <p class="sub">Crea usuarios con una KEY propia y vigencia automática. Las cuentas se guardan en PostgreSQL; no necesitas copiar API_KEYS a Render por cada cliente.</p>
     <label for="nombreNegocio">Nombre del negocio</label><input id="nombreNegocio" maxlength="80" placeholder="Ej. Tienda Rosy">
+    <label for="duracionLicencia">Vigencia de la licencia</label><select id="duracionLicencia"><option value="1_dia">1 día</option><option value="5_dias">5 días</option><option value="1_mes" selected>1 mes</option><option value="3_meses">3 meses</option><option value="6_meses">6 meses</option><option value="1_ano">1 año</option></select>
     <label for="limiteNegocio">Límite de consultas por minuto</label><input id="limiteNegocio" type="number" min="1" max="600" value="60">
     <div class="btns">
-      <button class="btn" id="btnVerClaves">Ver llaves y uso</button>
+      <button class="btn" id="btnVerClaves">Ver usuarios</button>
       <button class="btn" id="btnNuevaClave">Generar llave para el negocio</button>
     </div>
     <pre id="claveOut" style="white-space:pre-wrap;word-break:break-word;font:12px/1.5 var(--mono);margin:10px 0 0;max-height:260px;overflow:auto"></pre>
+    <h3 style="margin-top:18px">Usuarios y licencias registradas</h3>
+    <label for="renovarDuracion">Duración para renovar</label><select id="renovarDuracion"><option value="1_dia">1 día</option><option value="5_dias">5 días</option><option value="1_mes" selected>1 mes</option><option value="3_meses">3 meses</option><option value="6_meses">6 meses</option><option value="1_ano">1 año</option></select>
+    <div id="usuariosLista" class="sub">Pulsa “Ver usuarios” para cargar las licencias.</div>
   </div>
   <div class="card">
     <h2>Variables útiles en Render</h2>
@@ -1353,8 +1357,36 @@ $("#btnNavegador").onclick=()=>diagnostico(true);
 $("#btnInforme").onclick=copiarInforme;
 $("#btnRastrear").onclick=rastrear;
 $("#btnRefrescar").onclick=cargarEstado;
-$("#btnVerClaves").onclick=async()=>{ const r=await api("/api/v1/claves"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
-$("#btnNuevaClave").onclick=async()=>{ const nombre=$("#nombreNegocio").value.trim(),limite=Number($("#limiteNegocio").value||60);if(!nombre){toast("Escribe el nombre del negocio");return;}const r=await api("/api/v1/claves/nueva",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre_negocio:nombre,limite_por_minuto:limite})});$("#claveOut").textContent=r.ok?`KEY (para tu aplicación):\n${r.data.key}\n\nAPI_KEYS (para Render → Environment):\n${r.data.API_KEYS}`:"No se pudo: "+(r.data?.error||r.data?.detail||r.status); };
+async function cargarUsuariosLicencias(){
+  const r=await api("/api/v1/claves");
+  if(!r.ok){ $("#usuariosLista").textContent="No se pudo cargar: "+(r.data?.detail||r.error||r.status); return; }
+  const users=r.data.usuarios||[];
+  $("#usuariosLista").innerHTML=users.length?'<table><tr><th>Usuario</th><th>KEY</th><th>Vence</th><th>Estado</th><th>Uso</th><th>Acciones</th></tr>'+users.map(u=>{
+    const vence=u.expires_at?new Date(u.expires_at).toLocaleString():"—";
+    const estado=u.valid?"Activa":(u.active?"Vencida":"Desactivada");
+    return '<tr><td>'+esc(u.username)+'</td><td><code>'+esc(u.key_hint)+'…</code></td><td>'+esc(vence)+'</td><td>'+esc(estado)+'</td><td>'+esc(String(u.usage_count))+'</td><td><button class="btn" data-renovar="'+u.id+'">Renovar</button> <button class="btn" data-toggle="'+u.id+'" data-active="'+(u.active?'false':'true')+'">'+(u.active?'Desactivar':'Activar')+'</button></td></tr>';
+  }).join('')+'</table>':'<div class="empty">Todavía no hay usuarios registrados.</div>';
+}
+$("#btnVerClaves").onclick=cargarUsuariosLicencias;
+$("#btnNuevaClave").onclick=async()=>{
+  const nombre=$("#nombreNegocio").value.trim(),limite=Number($("#limiteNegocio").value||60),duracion=$("#duracionLicencia").value;
+  if(!nombre){toast("Escribe el nombre del usuario");return;}
+  const r=await api("/api/v1/claves/nueva",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre_negocio:nombre,limite_por_minuto:limite,duracion})});
+  $("#claveOut").textContent=r.ok?"KEY (mostrar y guardar ahora; no se vuelve a mostrar):\n"+r.data.key+"\n\nUsuario: "+r.data.usuario.username+"\nVencimiento: "+new Date(r.data.usuario.expires_at).toLocaleString():"No se pudo: "+(r.data?.detail||r.data?.error||r.status);
+  if(r.ok)cargarUsuariosLicencias();
+};
+$("#usuariosLista").addEventListener("click",async e=>{
+  const renew=e.target.closest("[data-renovar]"),toggle=e.target.closest("[data-toggle]");
+  if(renew){
+    const id=renew.dataset.renovar,duracion=$("#renovarDuracion").value;
+    const r=await api("/api/v1/claves/"+id+"/renovar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({duracion})});
+    toast(r.ok?"Licencia renovada":(r.data?.detail||"No se pudo renovar")); if(r.ok)cargarUsuariosLicencias();
+  }else if(toggle){
+    const id=toggle.dataset.toggle,activa=toggle.dataset.active==="true";
+    const r=await api("/api/v1/claves/"+id+"/estado",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({activa})});
+    toast(r.ok?(activa?"Usuario activado":"Usuario desactivado"):(r.data?.detail||"No se pudo actualizar")); if(r.ok)cargarUsuariosLicencias();
+  }
+});
 $("#btnKey").onclick=()=>{ store.set("apiKey",$("#key").value.trim()); toast("Clave guardada"); cargarEstado(); };
 $("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
 
