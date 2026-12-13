@@ -451,6 +451,7 @@ X-API-Key: TU_API_KEY</pre></div>
       <button class="btn primary" id="regReanudar">Reanudar</button>
       <button class="btn" id="regCancelar">Cancelar</button>
       <button class="btn" id="regCsv">Exportar CSV (Excel)</button>
+      <button class="btn" id="regDiag">Copiar diagnóstico</button>
       <button class="btn" id="regNuevo">Nuevo</button>
     </div>
     <div id="regTabla" class="tablewrap"></div>
@@ -1109,6 +1110,11 @@ $("#regPausa").onclick = ()=>regAccion("pausar");
 $("#regReanudar").onclick = ()=>regAccion("reanudar");
 $("#regCancelar").onclick = ()=>regAccion("cancelar");
 $("#regCsv").onclick = regCsv;
+$("#regDiag").onclick = async()=>{
+  if(!R.job||!R.job.items){ toast("No hay trabajo"); return; }
+  const d = R.job.items.map(x=>({estado:x.estado,error:x.error,campos:x.campos,pantalla:x.pantalla}));
+  try{ await navigator.clipboard.writeText(JSON.stringify(d,null,1)); toast("Diagnóstico copiado"); }catch{ toast("No se pudo copiar"); }
+};
 $("#regNuevo").onclick = ()=>{ R.job=null; store.set("regJobId",""); clearTimeout(R.timer); regRender(); $("#regDatos").focus(); };
 $("#regInspeccionar").onclick = regInspeccionar;
 $("#regCopiarForm").onclick = regCopiarForm;

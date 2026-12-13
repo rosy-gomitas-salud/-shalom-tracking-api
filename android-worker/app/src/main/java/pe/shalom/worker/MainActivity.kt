@@ -492,11 +492,20 @@ class MainActivity : Activity() {
 
     /** Selector con buscador de Shalom Pro (Origen / Destino): abrir, escribir, elegir y comprobar. */
     private suspend fun elegirAgencia(rotulo: String, valor: String) {
-        val a = evaluar(Scripts.wizCombo(rotulo))
-        if (a.optString("estado") != "ok") throw Falla("ruta", "No encontré el selector «$rotulo».")
-        delay(900)
-        evaluar(Scripts.wizEscribir(rotulo, valor))
-        delay(1400)
+        var abierto = false
+        for (nivel in 0..3) {
+            val a = evaluar(Scripts.wizCombo(rotulo, nivel))
+            if (a.optString("estado") != "ok") {
+                if (nivel == 0) throw Falla("ruta", "No encontré el selector «$rotulo».")
+                break
+            }
+            delay(1000)
+            if (evaluar(Scripts.wizBuscador(rotulo)).optBoolean("presente")) { abierto = true; break }
+        }
+        if (!abierto) throw Falla("ruta", "Toqué «$rotulo» pero no se abrió el buscador de agencias.")
+        val w = evaluar(Scripts.wizEscribir(rotulo, valor))
+        if (w.optString("estado") != "ok") throw Falla("ruta", "No pude escribir en el buscador de $rotulo.")
+        delay(2200)
         val o = evaluar(Scripts.regElegir(valor))
         if (o.optString("estado") != "elegida")
             throw Falla("ruta", "No apareció «$valor» en $rotulo. Opciones vistas: ${o.optJSONArray("opciones")}")

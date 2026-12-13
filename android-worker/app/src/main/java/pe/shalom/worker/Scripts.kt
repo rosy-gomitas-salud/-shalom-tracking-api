@@ -471,8 +471,8 @@ object Scripts {
         "(function () { window.__alcance = ${JSONObject.quote(titulo)}; return {ok: true}; })()"
 
     /** Abre un selector con buscador (Origen / Destino). */
-    fun wizCombo(rotulo: String): String = """
-        (function (r) {
+    fun wizCombo(rotulo: String, nivel: Int): String = """
+        (function (r, nivel) {
           $REG
           var n = norm(r);
           var c = lista('input,[role=combobox],button,div,span').filter(function (x) {
@@ -480,8 +480,22 @@ object Scripts {
                    (x.children.length === 0 && norm(x.textContent) === n));
           });
           if (!c.length) return {estado: 'no_campo'};
-          clic(c[0]); try { c[0].focus(); } catch (e) {}
-          return {estado: 'ok', tag: c[0].tagName.toLowerCase()};
+          var el = c[0];
+          for (var i = 0; i < nivel && el.parentElement; i++) el = el.parentElement;
+          ['touchstart', 'touchend'].forEach(function (t) { try { el.dispatchEvent(new Event(t, {bubbles: true, cancelable: true})); } catch (e) {} });
+          clic(el); try { el.focus(); } catch (e) {}
+          return {estado: 'ok', tag: el.tagName.toLowerCase(), clase: String(el.className || '').slice(0, 40)};
+        })(${JSONObject.quote(rotulo)}, $nivel)
+    """.trimIndent()
+
+    /** ¿Se abrió el buscador del selector? */
+    fun wizBuscador(rotulo: String): String = """
+        (function (r) {
+          $REG
+          var n = norm(r), a = document.activeElement;
+          var hay = lista('input').filter(function (x) { return vis(x) && norm(x.placeholder || '') === n; }).length > 0 ||
+                    (a && a.tagName === 'INPUT' && vis(a));
+          return {presente: !!hay, opciones: lista('li,div,span').filter(function (x) { return vis(x) && ((x.textContent || '').match(/ \/ /g) || []).length >= 2; }).length};
         })(${JSONObject.quote(rotulo)})
     """.trimIndent()
 

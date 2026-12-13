@@ -161,7 +161,7 @@ class GestorRegistros:
                 duplicados.append({"dni": r.dni, "referencia": r.referencia, "existente": previo})
                 continue
             d.update(item_id=uuid.uuid4().hex[:10], huella=h, estado="pendiente", n_registro=None,
-                     error=None, campos=None, intentos=0, duracion_ms=None)
+                     error=None, campos=None, pantalla=None, intentos=0, duracion_ms=None)
             items.append(d)
         if not items:
             raise FileExistsError(duplicados)
@@ -333,6 +333,7 @@ class GestorRegistros:
             return False
         d = r.get("datos") or {}
         it["campos"] = d.get("campos")
+        it["pantalla"] = d.get("pantalla")
         it["duracion_ms"] = int((time.perf_counter() - t0) * 1000)
         enviado = bool(d.get("enviado"))
         if r.get("ok"):
