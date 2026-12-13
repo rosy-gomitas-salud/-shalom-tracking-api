@@ -27,7 +27,7 @@ from app.schemas import (
     ResultadoWorker,
 )
 from app.services.lotes import GestorLotes, Lote
-from app.services.claves import Llavero, nueva_clave
+from app.services.claves import Clave, Llavero, nueva_clave
 from app.services.registro import (
     CONTENIDOS,
     GestorRegistros,
