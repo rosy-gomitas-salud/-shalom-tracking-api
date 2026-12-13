@@ -22,6 +22,16 @@ class ResultadoTest {
     }
 
     @Test
+    fun leePagoPendienteEnDestino() {
+        val r = Resultado.leer(
+            tarjeta.replace("ENTREGADO", "EN DESTINO").replace("Cancelado", "No Cancelado\nPagar"),
+            "123456789", "ABCD",
+        )!!
+        assertEquals("destino", r.etapa)
+        assertEquals("No Cancelado", r.pago)
+    }
+
+    @Test
     fun ignoraOtraOrden() {
         assertNull(Resultado.leer(tarjeta, "999999999", "ABCD"))
     }

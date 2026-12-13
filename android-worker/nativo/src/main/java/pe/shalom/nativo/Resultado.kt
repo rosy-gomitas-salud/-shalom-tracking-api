@@ -45,7 +45,7 @@ data class Resultado(
                 origen = if (remitente >= 2) lineas[remitente - 2] else null,
                 destino = if (remitente >= 2) lineas[remitente - 1] else null,
                 contenido = despues("Contenido"),
-                pago = Regex("Estado de\\s+pago\\s+(\\p{L}+)", RegexOption.IGNORE_CASE).find(tarjeta)?.groupValues?.get(1),
+                pago = Regex("Estado de\\s+pago\\s+((?:No\\s+)?\\p{L}+)", RegexOption.IGNORE_CASE).find(tarjeta)?.groupValues?.get(1),
             )
         }
     }
