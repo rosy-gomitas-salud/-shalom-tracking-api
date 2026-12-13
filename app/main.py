@@ -85,6 +85,8 @@ def requiere(permiso: str):
     async def _dep(request: Request, x_api_key: str | None = Header(default=None),
                    authorization: str | None = Header(default=None)) -> None:
         if not llavero.activo:
+            request.state.cliente_api = "maestra"
+            request.state.permisos_api = {"admin"}
             return
         valor = x_api_key or (authorization[7:].strip() if (authorization or "").lower().startswith("bearer ") else None)
         c = llavero.autenticar(valor)
