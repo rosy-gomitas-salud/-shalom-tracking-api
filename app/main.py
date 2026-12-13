@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import logging
+import hashlib
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -92,11 +93,27 @@ def requiere(permiso: str):
     Sin ninguna llave configurada, la API queda abierta como antes."""
     async def _dep(request: Request, x_api_key: str | None = Header(default=None),
                    authorization: str | None = Header(default=None)) -> None:
+        valor = x_api_key or (authorization[7:].strip() if (authorization or "").lower().startswith("bearer ") else None)
+        db = getattr(request.app.state, "database", None)
+        if valor and db:
+            registro = await db.authenticate_api_user(hashlib.sha256(valor.encode()).hexdigest())
+            if registro:
+                c = Clave(registro["username"], valor, set(registro["permissions"]), int(registro["rate_limit"]))
+                if not c.puede(permiso):
+                    raise HTTPException(status_code=403, detail=f"Esta llave no tiene permiso «{permiso}»")
+                espera = llavero.limitar(c)
+                if espera:
+                    raise HTTPException(status_code=429, detail=f"Límite de {c.limite_min} consultas por minuto",
+                                        headers={"Retry-After": str(espera)})
+                request.state.cliente_api = c.nombre
+                request.state.permisos_api = set(c.permisos)
+                return
         if not llavero.activo:
+            if db and await db.api_users_exist():
+                raise HTTPException(status_code=401, detail="KEY inválida, vencida o desactivada")
             request.state.cliente_api = "maestra"
             request.state.permisos_api = {"admin"}
             return
-        valor = x_api_key or (authorization[7:].strip() if (authorization or "").lower().startswith("bearer ") else None)
         c = llavero.autenticar(valor)
         if c is None:
             raise HTTPException(status_code=401, detail="X-API-Key inválida o ausente")
@@ -295,27 +312,75 @@ async def rastreo_get(numero_orden: str = Query(..., min_length=1, max_length=30
 
 
 @app.get("/api/v1/claves", tags=["Sistema"], dependencies=[Depends(verificar_api_key)])
-async def ver_claves():
-    """Llaves configuradas (enmascaradas) con su uso. Se definen en la variable API_KEYS de Render."""
-    return {"activo": llavero.activo, "claves": llavero.estado(), "avisos": llavero.errores}
+async def ver_claves(request: Request):
+    """Usuarios y licencias persistentes; las llaves se muestran enmascaradas."""
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        raise HTTPException(status_code=503, detail="Configura DATABASE_URL para administrar licencias")
+    return {"usuarios": await db.list_api_users(), "claves_estaticas": llavero.estado(), "avisos": llavero.errores}
 
 
 class NuevaClaveRequest(BaseModel):
     nombre_negocio: str = Field(..., min_length=2, max_length=80)
     limite_por_minuto: int = Field(default=60, ge=1, le=600)
+    duracion: str = Field(default="1_mes")
+
+
+class RenovarLicenciaRequest(BaseModel):
+    duracion: str = Field(...)
+
+
+class EstadoLicenciaRequest(BaseModel):
+    activa: bool
+
+
+DURACIONES_DIAS = {
+    "1_dia": 1, "5_dias": 5, "1_mes": 30,
+    "3_meses": 90, "6_meses": 180, "1_ano": 365,
+}
 
 
 @app.post("/api/v1/claves/nueva", tags=["Sistema"], dependencies=[Depends(verificar_api_key)])
-async def generar_clave(datos: NuevaClaveRequest):
-    """Genera una llave asociada al nombre del negocio; actívala agregándola a API_KEYS en Render."""
+async def generar_clave(datos: NuevaClaveRequest, request: Request):
+    """Crea un usuario con KEY y licencia guardadas en PostgreSQL."""
     nombre = re.sub(r"[^a-zA-Z0-9_-]+", "-", datos.nombre_negocio.strip()).strip("-_").lower()
     if not nombre:
-        raise HTTPException(status_code=422, detail="Escribe un nombre de negocio válido.")
+        raise HTTPException(status_code=422, detail="Escribe un nombre de usuario válido.")
+    dias = DURACIONES_DIAS.get(datos.duracion)
+    if not dias:
+        raise HTTPException(status_code=422, detail="Duración no válida.")
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar usuarios y licencias")
     clave = nueva_clave()
-    return {
-        "key": clave,
-        "API_KEYS": f"{nombre}:{clave}:rastreo:{datos.limite_por_minuto}",
-    }
+    usuario = await db.create_api_user(nombre, hashlib.sha256(clave.encode()).hexdigest(), dias,
+                                       datos.limite_por_minuto)
+    return {"key": clave, "usuario": usuario, "duracion_dias": dias}
+
+
+@app.post("/api/v1/claves/{usuario_id}/renovar", tags=["Sistema"],
+          dependencies=[Depends(verificar_api_key)])
+async def renovar_licencia(usuario_id: int, datos: RenovarLicenciaRequest, request: Request):
+    dias = DURACIONES_DIAS.get(datos.duracion)
+    if not dias:
+        raise HTTPException(status_code=422, detail="Duración no válida.")
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        raise HTTPException(status_code=503, detail="Persistencia no configurada")
+    if not await db.update_api_user(usuario_id, days=dias):
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return {"ok": True, "mensaje": "Licencia renovada", "duracion_dias": dias}
+
+
+@app.patch("/api/v1/claves/{usuario_id}/estado", tags=["Sistema"],
+           dependencies=[Depends(verificar_api_key)])
+async def cambiar_estado_licencia(usuario_id: int, datos: EstadoLicenciaRequest, request: Request):
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        raise HTTPException(status_code=503, detail="Persistencia no configurada")
+    if not await db.update_api_user(usuario_id, active=datos.activa):
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return {"ok": True, "activa": datos.activa}
 
 
 @app.get(
