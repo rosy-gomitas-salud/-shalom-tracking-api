@@ -10,8 +10,9 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from app.config import settings
 from app.schemas import (
@@ -96,6 +97,7 @@ def requiere(permiso: str):
             raise HTTPException(status_code=429, detail=f"Límite de {c.limite_min} consultas por minuto",
                                 headers={"Retry-After": str(espera)})
         request.state.cliente_api = c.nombre
+        request.state.permisos_api = set(c.permisos)
     return _dep
 
 
@@ -199,11 +201,26 @@ async def ver_claves():
     return {"activo": llavero.activo, "claves": llavero.estado(), "avisos": llavero.errores}
 
 
-@app.get("/api/v1/claves/nueva", tags=["Sistema"], dependencies=[Depends(verificar_api_key)])
-async def generar_clave():
-    """Genera un secreto aleatorio para pegarlo en API_KEYS (no queda guardado en el servidor)."""
-    return {"clave": nueva_clave(),
-            "ejemplo_API_KEYS": "shopify:<clave>:rastreo:60;tienda2:<clave>:rastreo,registro:30"}
+class NuevaClaveRequest(BaseModel):
+    nombre_negocio: str = Field(..., min_length=2, max_length=80)
+    limite_por_minuto: int = Field(default=60, ge=1, le=600)
+
+
+@app.post("/api/v1/claves/nueva", tags=["Sistema"], dependencies=[Depends(verificar_api_key)])
+async def generar_clave(datos: NuevaClaveRequest):
+    """Genera una llave asociada al nombre del negocio; actívala agregándola a API_KEYS en Render."""
+    nombre = re.sub(r"[^a-zA-Z0-9_-]+", "-", datos.nombre_negocio.strip()).strip("-_").lower()
+    if not nombre:
+        raise HTTPException(status_code=422, detail="Escribe un nombre de negocio válido.")
+    clave = nueva_clave()
+    return {
+        "nombre_negocio": datos.nombre_negocio.strip(),
+        "clave": clave,
+        "linea_API_KEYS": f"{nombre}:{clave}:rastreo:{datos.limite_por_minuto}",
+        "portal_cliente": "/portal-cliente",
+        "documentacion": "/docs",
+        "instrucciones": "Añade la línea a API_KEYS en Render, separada por punto y coma, y espera el redeploy. Entrega al cliente la llave y el enlace del portal.",
+    }
 
 
 @app.get(
@@ -259,25 +276,34 @@ def gestor(request: Request) -> GestorLotes:
     return request.app.state.lotes
 
 
-def lote_o_404(lote_id: str, g: GestorLotes = Depends(gestor)) -> Lote:
+def lote_o_404(lote_id: str, request: Request, g: GestorLotes = Depends(gestor)) -> Lote:
     lote = g.obtener(lote_id)
     if lote is None:
         raise HTTPException(status_code=404, detail="Lote no encontrado (¿se reinició el servidor?)")
+    permisos = getattr(request.state, "permisos_api", set())
+    propietario = getattr(lote, "cliente_api", None)
+    if "admin" not in permisos and propietario != getattr(request.state, "cliente_api", None):
+        raise HTTPException(status_code=404, detail="Lote no encontrado para esta llave.")
     return lote
 
 
 @app.post("/api/v1/lotes", tags=["Rastreo masivo"], dependencies=[Depends(requiere("rastreo"))])
-async def crear_lote(datos: LoteRequest, g: GestorLotes = Depends(gestor)):
+async def crear_lote(datos: LoteRequest, request: Request, g: GestorLotes = Depends(gestor)):
     """Crea un lote y lo procesa en segundo plano, una orden a la vez."""
     if len(datos.items) > settings.lote_max_items:
         raise HTTPException(status_code=422, detail=f"Máximo {settings.lote_max_items} órdenes por lote")
     lote = g.crear([i.model_dump() for i in datos.items], repetir_h=datos.repetir_cada_horas)
+    lote.cliente_api = getattr(request.state, "cliente_api", "maestra")
     return g.resumen(lote)
 
 
 @app.get("/api/v1/lotes", tags=["Rastreo masivo"], dependencies=[Depends(requiere("rastreo"))])
-async def listar_lotes(g: GestorLotes = Depends(gestor)):
-    return g.listar()
+async def listar_lotes(request: Request, g: GestorLotes = Depends(gestor)):
+    permisos = getattr(request.state, "permisos_api", set())
+    if "admin" in permisos:
+        return g.listar()
+    nombre = getattr(request.state, "cliente_api", "")
+    return [g.resumen(l, con_items=False) for l in reversed(g.lotes.values()) if getattr(l, "cliente_api", None) == nombre]
 
 
 @app.get("/api/v1/lotes/{lote_id}", tags=["Rastreo masivo"], dependencies=[Depends(requiere("rastreo"))])
@@ -308,6 +334,33 @@ async def csv_lote(lote: Lote = Depends(lote_o_404), g: GestorLotes = Depends(ge
         headers={"Content-Disposition": f'attachment; filename="rastreo-masivo-{lote.id}.csv"'},
     )
 
+
+
+@app.get("/api/v1/cliente/lotes", tags=["Portal de cliente"], dependencies=[Depends(requiere("rastreo"))])
+async def cliente_lotes(request: Request, g: GestorLotes = Depends(gestor)):
+    nombre = getattr(request.state, "cliente_api", "")
+    permisos = getattr(request.state, "permisos_api", set())
+    lotes = list(g.lotes.values())
+    if "admin" not in permisos:
+        lotes = [l for l in lotes if getattr(l, "cliente_api", None) == nombre]
+    return {"negocio": nombre, "lotes": [g.resumen(l, con_items=True) for l in reversed(lotes)]}
+
+
+@app.get("/portal-cliente", response_class=HTMLResponse, include_in_schema=False)
+async def portal_cliente():
+    return HTMLResponse("""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Portal de cliente · Shalom API</title><style>
+body{font:15px system-ui;background:#f3f6fb;color:#172238;margin:0;padding:22px}main{max-width:1000px;margin:auto}.card{background:white;border:1px solid #dce3ed;border-radius:14px;padding:18px;margin:14px 0}input,button{font:inherit;padding:11px;border:1px solid #cbd5e1;border-radius:8px}input{width:100%;box-sizing:border-box;margin:8px 0}button{cursor:pointer;background:#2359d5;color:white}.muted{color:#64748b;font-size:13px}.grid{display:flex;gap:10px;flex-wrap:wrap}.stat{background:#f5f7fb;padding:12px;border-radius:9px;min-width:120px}table{width:100%;border-collapse:collapse;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #e2e8f0}.error{color:#b42335}.good{color:#18734a}details{margin:12px 0;padding:12px;background:#f8fafc;border-radius:8px;overflow:auto}
+</style></head><body><main><h1>Portal de seguimiento del negocio</h1><p class="muted">Inicia sesión con la llave API que recibiste junto con la documentación. Solo verás los lotes de tu negocio.</p>
+<section class="card" id="login"><label>Llave API</label><input id="key" type="password" autocomplete="off" placeholder="Pega aquí tu llave"><button id="enter">Iniciar sesión</button><p id="msg" class="muted"></p></section>
+<section id="dash" hidden><div class="card"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><h2 id="business">Mis órdenes</h2><button id="out">Cerrar sesión</button></div><div class="grid" id="stats"></div><p id="status" class="muted"></p></div><div class="card"><h2>Órdenes y resultados</h2><div id="lots"></div></div></section></main>
+<script>
+const $=id=>document.getElementById(id);let key='',timer=null;
+async function api(path){const r=await fetch(path,{headers:{'X-API-Key':key},cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||d.detail||'No se pudo consultar.');return d}
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function load(){const d=await api('/api/v1/cliente/lotes'),lots=d.lotes||[];const sums=lots.reduce((a,l)=>{a.total+=l.total||0;a.ok+=l.listos||0;a.err+=l.errores||0;a.pending+=l.pendientes||0;return a},{total:0,ok:0,err:0,pending:0});$('business').textContent=d.negocio||'Mis órdenes';$('stats').innerHTML=[['Órdenes consultadas',sums.total],['Satisfechas',sums.ok],['Posibles errores',sums.err],['Pendientes',sums.pending]].map(x=>'<div class="stat"><b>'+x[1]+'</b><div>'+x[0]+'</div></div>').join('');$('lots').innerHTML=lots.length?lots.map(l=>'<details><summary>Lote '+esc(l.id)+' · '+esc(l.estado)+' · '+l.listos+' correctas · '+l.errores+' errores</summary><table><thead><tr><th>Orden</th><th>Estado</th><th>Resultado Shalom</th><th>Error</th></tr></thead><tbody>'+((l.items||[]).map(i=>'<tr><td>'+esc(i.numero_orden)+'</td><td>'+esc(i.estado)+'</td><td>'+esc(i.resultado?.estado_actual||'—')+'</td><td class="error">'+esc(i.error||'—')+'</td></tr>').join(''))+'</tbody></table></details>').join(''):'<p class="muted">Todavía no tienes órdenes consultadas.</p>';$('status').textContent='Actualizado: '+new Date().toLocaleString('es-PE')}
+$('enter').onclick=async()=>{key=$('key').value.trim();try{await load();$('key').value='';$('login').hidden=true;$('dash').hidden=false;timer=setInterval(()=>{if(!document.hidden)load().catch(e=>$('status').textContent=e.message)},10000)}catch(e){key='';$('msg').textContent=e.message}};
+$('out').onclick=()=>{key='';clearInterval(timer);$('dash').hidden=true;$('login').hidden=false;$('msg').textContent='Sesión cerrada.'};
+</script></body></html>""", headers={"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"})
 
 # ---------------------------------------------------------------- registro de envíos
 def gestor_reg(request: Request) -> GestorRegistros:
