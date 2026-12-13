@@ -26,6 +26,7 @@ ESTADOS_ACTIVOS = {"en_cola", "procesando", "esperando", "programado", "pausado"
 class Lote:
     def __init__(self, items: list[dict[str, str]], repetir_h: int = 0):
         self.id = uuid.uuid4().hex[:10]
+        self.cliente_api: str | None = None
         self.repetir_h = repetir_h          # 0 = una sola vez
         self.rondas = 0
         self.proxima: float | None = None   # próximo reintento / próxima ronda programada
