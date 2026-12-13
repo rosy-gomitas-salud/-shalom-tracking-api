@@ -507,8 +507,10 @@ class MainActivity : Activity() {
         if (w.optString("estado") != "ok") throw Falla("ruta", "No pude escribir en el buscador de $rotulo.")
         delay(2200)
         val o = evaluar(Scripts.regElegir(valor))
-        if (o.optString("estado") != "elegida")
-            throw Falla("ruta", "No apareció «$valor» en $rotulo. Opciones vistas: ${o.optJSONArray("opciones")}")
+        if (o.optString("estado") != "elegida") {
+            val sondeo = try { evaluar(Scripts.wizSondeo(valor)).toString().take(900) } catch (e: Exception) { "?" }
+            throw Falla("ruta", "No apareció «$valor» en $rotulo. Opciones vistas: ${o.optJSONArray("opciones")} · Sondeo: $sondeo")
+        }
         if (!o.optBoolean("exacta"))
             throw Falla("ruta", "No hay una opción exacta para «$valor» en $rotulo; la más parecida era «${o.optString("texto")}». Nada se envió.")
         regCampos.put(rotulo.lowercase(), JSONObject().put("elegida", o.optString("texto")))

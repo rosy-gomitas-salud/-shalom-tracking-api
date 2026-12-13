@@ -511,8 +511,36 @@ object Scripts {
           }
           if (!el) return {estado: 'sin_buscador'};
           poner(el, v, false);
-          return {estado: 'ok'};
+          // Teclado real simulado: algunos buscadores filtran solo con eventos de tecla/entrada.
+          try {
+            el.focus();
+            var setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+            setter.call(el, '');
+            for (var i = 0; i < v.length; i++) {
+              var ch = v.charAt(i);
+              el.dispatchEvent(new KeyboardEvent('keydown', {key: ch, bubbles: true}));
+              setter.call(el, v.slice(0, i + 1));
+              el.dispatchEvent(new InputEvent('input', {data: ch, inputType: 'insertText', bubbles: true}));
+              el.dispatchEvent(new KeyboardEvent('keyup', {key: ch, bubbles: true}));
+            }
+            el.dispatchEvent(new Event('change', {bubbles: true}));
+          } catch (e) {}
+          return {estado: 'ok', valor: el.value};
         })(${JSONObject.quote(rotulo)}, ${JSONObject.quote(valor)})
+    """.trimIndent()
+
+    /** Foto del estado del buscador para diagnóstico. */
+    fun wizSondeo(valor: String): String = """
+        (function (v) {
+          $REG
+          var a = document.activeElement, q = norm(v);
+          return {
+            activo: a ? (a.tagName + '|' + (a.placeholder || '') + '|' + (a.value || '')) : null,
+            inputs: lista('input').filter(vis).map(function (x) { return (x.type || '') + '|' + (x.placeholder || '') + '|' + (x.value || '') + '|ro=' + (x.readOnly ? 1 : 0); }).slice(0, 8),
+            roles: lista('[role=listbox],[role=option],[role=dialog],dialog,.modal,ul').filter(vis).map(function (x) { return x.tagName.toLowerCase() + '.' + String(x.className || '').slice(0, 25) + ':' + (x.textContent || '').trim().slice(0, 50); }).slice(0, 8),
+            con_valor: lista('li,div,span,a,button,p').filter(function (x) { return vis(x) && x.children.length === 0 && norm(x.textContent).indexOf(q) >= 0; }).map(function (x) { return x.tagName.toLowerCase() + ':' + (x.textContent || '').trim().slice(0, 70); }).slice(0, 8)
+          };
+        })(${JSONObject.quote(valor)})
     """.trimIndent()
 
     /** Pulsa una tecla del teclado numérico en pantalla (clave de seguridad). */
