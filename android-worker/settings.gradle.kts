@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 rootProject.name = "ShalomWorker"
 include(":app")
 include(":inspector")
+include(":nativo")

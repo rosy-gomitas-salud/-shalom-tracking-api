@@ -1,4 +1,4 @@
-name: APK Shalom Inspector
+name: APK Shalom Worker Nativo
 
 on:
   push:
@@ -23,14 +23,14 @@ jobs:
           gradle-version: "8.11.1"
       - name: Compilar APK
         working-directory: android-worker
-        run: gradle :inspector:assembleDebug --no-daemon --stacktrace
+        run: gradle :nativo:testDebugUnitTest :nativo:assembleDebug --no-daemon --stacktrace
       - name: Publicar como versión de prueba
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android-worker/inspector/build/outputs/apk/debug/inspector-debug.apk ShalomInspector.apk
-          gh release create "inspector-${{ github.run_number }}" ShalomInspector.apk \
+          cp android-worker/nativo/build/outputs/apk/debug/nativo-debug.apk ShalomWorkerNativo.apk
+          gh release create "nativo-${{ github.run_number }}" ShalomWorkerNativo.apk \
             --target "${{ github.sha }}" \
-            --title "Shalom Inspector #${{ github.run_number }} (prueba)" \
-            --notes "Lee las pantallas de la app Shalom. Descarga ShalomInspector.apk." \
+            --title "Shalom Worker Nativo #${{ github.run_number }} (prueba)" \
+            --notes "Rastrea controlando la app Shalom. Descarga ShalomWorkerNativo.apk." \
             --prerelease --latest=false
