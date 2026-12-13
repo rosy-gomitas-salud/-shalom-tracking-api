@@ -326,7 +326,7 @@ object Scripts {
           });
           if (!c.length) return {estado: 'no_encontrado'};
           c.sort(function (a, b) { return a.textContent.length - b.textContent.length; });
-          clic(c[0]); try { c[0].click(); } catch (e) {}
+          clic(c[0]);
           return {estado: 'pulsado', texto: c[0].textContent.trim().slice(0, 60)};
         })(${JSONObject.quote(texto)})
     """.trimIndent()
