@@ -313,12 +313,8 @@ async def generar_clave(datos: NuevaClaveRequest):
         raise HTTPException(status_code=422, detail="Escribe un nombre de negocio válido.")
     clave = nueva_clave()
     return {
-        "nombre_negocio": datos.nombre_negocio.strip(),
-        "clave": clave,
-        "linea_API_KEYS": f"{nombre}:{clave}:rastreo:{datos.limite_por_minuto}",
-        "portal_cliente": "/portal-cliente",
-        "documentacion": "/docs",
-        "instrucciones": "Añade la línea a API_KEYS en Render, separada por punto y coma, y espera el redeploy. Entrega al cliente la llave y el enlace del portal.",
+        "key": clave,
+        "API_KEYS": f"{nombre}:{clave}:rastreo:{datos.limite_por_minuto}",
     }
 
 
