@@ -132,7 +132,7 @@ class ControlService : AccessibilityService() {
             c.connectTimeout = 15_000
             c.readTimeout = 45_000
             c.setRequestProperty("X-Worker-Key", clave)
-            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.1")
+            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.2")
             if (cuerpo != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -180,9 +180,38 @@ class ControlService : AccessibilityService() {
         val m = android.util.DisplayMetrics()
         @Suppress("DEPRECATION")
         getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(m)
-        val camino = Path().apply { moveTo(m.widthPixels * x, m.heightPixels * y) }
+        tocarPixel(m.widthPixels * x, m.heightPixels * y)
+    }
+
+    private fun enFormulario(l: List<AccessibilityNodeInfo>) =
+        !esResultado(l) && (botonBuscar(l) != null || campos(l).size >= 2)
+
+    /** Sale de un resultado: flecha de arriba a la izquierda; si no responde, toque y luego "atrás". */
+    private fun volverAlFormulario() {
+        for (intento in 0..2) {
+            val l = nodos()
+            if (!esResultado(l)) return
+            val pantalla = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }
+            val flecha = l.firstOrNull {
+                val r = Rect().also(it::getBoundsInScreen)
+                it.isClickable && r.centerX() < pantalla.width() * 0.2f && r.centerY() < pantalla.height() * 0.15f
+            }
+            when (intento) {
+                0 -> if (flecha?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) tocar(0.08f, 0.085f)
+                1 -> if (flecha != null) {
+                    val r = Rect().also(flecha::getBoundsInScreen)
+                    tocarPixel(r.exactCenterX(), r.exactCenterY())
+                } else tocar(0.08f, 0.085f)
+                else -> performGlobalAction(GLOBAL_ACTION_BACK)
+            }
+            Thread.sleep(1500)
+        }
+    }
+
+    private fun tocarPixel(x: Float, y: Float) {
+        val camino = Path().apply { moveTo(x, y) }
         dispatchGesture(
-            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 60)).build(),
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 80)).build(),
             null, null,
         )
     }
@@ -194,9 +223,9 @@ class ControlService : AccessibilityService() {
         repeat(40) {
             Thread.sleep(800)
             val l = nodos()
-            // Atrás solo desde un resultado: desde el formulario cerraría la app
-            if (esResultado(l)) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(1200) }
-            else if (botonBuscar(l) != null || campos(l).size >= 2) return
+            // Solo se retrocede desde un resultado: desde el formulario se cerraría la app
+            if (esResultado(l)) volverAlFormulario()
+            else if (enFormulario(l)) return
         }
         throw Exception("No llegué al formulario. Pantalla: ${resumen()}")
     }
@@ -244,7 +273,10 @@ class ControlService : AccessibilityService() {
             Thread.sleep(1000)
             for (n in nodos()) {
                 val texto = textoDe(n)
-                Resultado.leer(texto, numero, codigo)?.let { return it }
+                Resultado.leer(texto, numero, codigo)?.let {
+                    volverAlFormulario() // deja la app lista para la siguiente orden
+                    return it
+                }
                 val t = texto.lowercase()
                 if ("no se encontr" in t || "no existe" in t || "incorrect" in t) throw NoEncontrado()
             }
