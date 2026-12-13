@@ -701,7 +701,7 @@ X-API-Key: TU_API_KEY</pre></div>
   </div>
   <div class="card">
     <h2>Llaves por aplicación</h2>
-    <p class="sub">Crea una llave por negocio: escribe su nombre, genera la clave y copia la línea resultante en Render → Environment → API_KEYS. El cliente inicia sesión en el portal y solo ve sus propias órdenes y errores.</p>
+    <p class="sub">Genera una llave para tu aplicación. El resultado muestra únicamente la KEY que usarás en tu aplicación y la variable API_KEYS que debes guardar en Render.</p>
     <label for="nombreNegocio">Nombre del negocio</label><input id="nombreNegocio" maxlength="80" placeholder="Ej. Tienda Rosy">
     <label for="limiteNegocio">Límite de consultas por minuto</label><input id="limiteNegocio" type="number" min="1" max="600" value="60">
     <div class="btns">
@@ -1354,7 +1354,7 @@ $("#btnInforme").onclick=copiarInforme;
 $("#btnRastrear").onclick=rastrear;
 $("#btnRefrescar").onclick=cargarEstado;
 $("#btnVerClaves").onclick=async()=>{ const r=await api("/api/v1/claves"); $("#claveOut").textContent = r.ok? JSON.stringify(r.data,null,2) : "No se pudo: "+(r.data?.detail||r.error||r.status); };
-$("#btnNuevaClave").onclick=async()=>{ const nombre=$("#nombreNegocio").value.trim(),limite=Number($("#limiteNegocio").value||60);if(!nombre){toast("Escribe el nombre del negocio");return;}const r=await api("/api/v1/claves/nueva",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre_negocio:nombre,limite_por_minuto:limite})});$("#claveOut").textContent=r.ok?JSON.stringify(r.data,null,2):"No se pudo: "+(r.data?.error||r.data?.detail||r.status); };
+$("#btnNuevaClave").onclick=async()=>{ const nombre=$("#nombreNegocio").value.trim(),limite=Number($("#limiteNegocio").value||60);if(!nombre){toast("Escribe el nombre del negocio");return;}const r=await api("/api/v1/claves/nueva",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({nombre_negocio:nombre,limite_por_minuto:limite})});$("#claveOut").textContent=r.ok?`KEY (para tu aplicación):\n${r.data.key}\n\nAPI_KEYS (para Render → Environment):\n${r.data.API_KEYS}`:"No se pudo: "+(r.data?.error||r.data?.detail||r.status); };
 $("#btnKey").onclick=()=>{ store.set("apiKey",$("#key").value.trim()); toast("Clave guardada"); cargarEstado(); };
 $("#key").value=store.get("apiKey"); $("#num").value=store.get("ultNum");
 
