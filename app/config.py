@@ -34,6 +34,8 @@ class Settings:
     app_nombre: str = "Shalom Tracking API"
     version: str = "1.0.0"
 
+    database_url: str = _str("DATABASE_URL", "")
+
     # --- URLs de Shalom (ajústalas con lo que veas en DevTools) ---
     base_url: str = _str("SHALOM_BASE_URL", "https://shalom.com.pe")
     tracking_page_url: str = _str("SHALOM_TRACKING_URL", "https://shalom.com.pe/rastrea")
