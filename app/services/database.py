@@ -12,6 +12,20 @@ import asyncpg
 log = logging.getLogger("app.database")
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS api_users (
+    id BIGSERIAL PRIMARY KEY,
+    username TEXT NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    permissions TEXT[] NOT NULL DEFAULT ARRAY['rastreo']::TEXT[],
+    rate_limit INTEGER NOT NULL DEFAULT 60 CHECK (rate_limit BETWEEN 1 AND 600),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expires_at TIMESTAMPTZ NOT NULL,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    last_used_at TIMESTAMPTZ,
+    usage_count BIGINT NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_api_users_active_expiry ON api_users (active, expires_at);
+
 CREATE TABLE IF NOT EXISTS audit_events (
     id BIGSERIAL PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -124,6 +138,59 @@ class Database:
                 )
         except Exception:
             log.exception("No se pudo guardar el evento de auditoría")
+
+
+    async def create_api_user(self, username: str, key_hash: str, days: int, rate_limit: int) -> dict[str, Any]:
+        if not self.pool:
+            raise RuntimeError("Persistencia no configurada")
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """INSERT INTO api_users (username, key_hash, expires_at, rate_limit)
+                VALUES ($1, $2, now() + ($3 * interval '1 day'), $4)
+                RETURNING id, username, permissions, rate_limit, created_at, expires_at, active, usage_count""",
+                username, key_hash, days, rate_limit,
+            )
+            return dict(row)
+
+    async def list_api_users(self) -> list[dict[str, Any]]:
+        if not self.pool:
+            return []
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """SELECT id, username, left(key_hash, 10) AS key_hint, permissions,
+                rate_limit, created_at, expires_at, active, last_used_at, usage_count,
+                (active AND expires_at > now()) AS valid
+                FROM api_users ORDER BY created_at DESC"""
+            )
+            return [dict(r) for r in rows]
+
+    async def authenticate_api_user(self, key_hash: str) -> dict[str, Any] | None:
+        if not self.pool:
+            return None
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """UPDATE api_users SET last_used_at=now(), usage_count=usage_count+1
+                WHERE key_hash=$1 AND active=TRUE AND expires_at>now()
+                RETURNING username, permissions, rate_limit""",
+                key_hash,
+            )
+            return dict(row) if row else None
+
+    async def update_api_user(self, user_id: int, days: int | None = None,
+                              active: bool | None = None) -> bool:
+        if not self.pool:
+            return False
+        async with self.pool.acquire() as conn:
+            if days is not None:
+                result = await conn.execute(
+                    """UPDATE api_users SET expires_at=now()+($2 * interval '1 day'), active=TRUE
+                    WHERE id=$1""", user_id, days
+                )
+            else:
+                result = await conn.execute(
+                    "UPDATE api_users SET active=$2 WHERE id=$1", user_id, active
+                )
+            return result.endswith("1")
 
     async def recent_audit(self, limit: int = 100) -> list[dict[str, Any]]:
         if not self.pool:
