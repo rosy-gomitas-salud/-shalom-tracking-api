@@ -31,7 +31,7 @@ def _lista(nombre: str, defecto: str) -> list[str]:
 
 @dataclass(frozen=True)
 class Settings:
-    app_nombre: str = "Shalom Tracking API (Free)"
+    app_nombre: str = "Shalom Tracking API"
     version: str = "1.0.0"
 
     # --- URLs de Shalom (ajústalas con lo que veas en DevTools) ---
