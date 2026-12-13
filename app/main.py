@@ -16,6 +16,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.config import settings
+from app.services.database import Database
 from app.schemas import (
     DebugConexionResponse,
     ErrorResponse,
@@ -46,12 +47,17 @@ PANEL = Path(__file__).parent / "static" / "panel.html"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    app.state.database = Database(settings.database_url) if settings.database_url else None
+    if app.state.database:
+        await app.state.database.open()
     app.state.cliente = ShalomClient()
     app.state.lotes = GestorLotes(app.state.cliente)
     app.state.registros = GestorRegistros(app.state.cliente.worker)
     log.info("API iniciada (modo=%s)", settings.modo_conexion)
     yield
     await app.state.cliente.cerrar()
+    if app.state.database:
+        await app.state.database.close()
 
 
 app = FastAPI(
@@ -117,7 +123,12 @@ async def verificar_worker(x_worker_key: str | None = Header(default=None)) -> N
 
 @app.middleware("http")
 async def cabeceras_seguras(request: Request, call_next):
+    inicio = asyncio.get_running_loop().time()
     resp = await call_next(request)
+    db = getattr(request.app.state, "database", None)
+    if db:
+        await db.audit(getattr(request.state, "cliente_api", None), request.method, request.url.path,
+                       resp.status_code, int((asyncio.get_running_loop().time() - inicio) * 1000))
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("Referrer-Policy", "no-referrer")
     if request.url.path == "/panel":
@@ -232,6 +243,27 @@ async def estado(c: ShalomClient = Depends(cliente)):
 @app.get("/health", tags=["Sistema"])
 async def health():
     return {"status": "ok"}
+
+
+@app.get("/readyz", tags=["Sistema"])
+async def readyz(request: Request):
+    """Readiness: comprueba que la base de datos configurada responde."""
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "DATABASE_URL no configurada"})
+    try:
+        await db.ping()
+        return {"status": "ready", "database": "ok"}
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "not_ready", "database": "unavailable"})
+
+
+@app.get("/api/v1/auditoria", tags=["Administración"], dependencies=[Depends(verificar_api_key)])
+async def auditoria(request: Request, limite: int = Query(100, ge=1, le=500)):
+    db = getattr(request.app.state, "database", None)
+    if not db:
+        raise HTTPException(status_code=503, detail="Persistencia no configurada")
+    return {"eventos": await db.recent_audit(limite)}
 
 
 @app.post(

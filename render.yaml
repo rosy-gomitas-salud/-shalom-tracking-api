@@ -6,7 +6,7 @@ services:
     region: oregon
     dockerfilePath: ./Dockerfile
     dockerContext: .
-    healthCheckPath: /health
+    healthCheckPath: /readyz
     autoDeploy: true
     envVars:
       - key: MODO_CONEXION        # auto | http | navegador
@@ -25,5 +25,5 @@ services:
         sync: false
       - key: SHALOM_PASSWORD
         sync: false
-      - key: API_KEY              # opcional: clave propia para proteger tu API
+      - key: DATABASE_URL\n        sync: false\n      - key: API_KEY              # opcional: clave propia para proteger tu API
         sync: false
