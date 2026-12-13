@@ -1,0 +1,36 @@
+name: APK Shalom Inspector
+
+on:
+  push:
+    branches: [app-nativa]
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Aceptar licencias del SDK de Android
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Compilar APK
+        working-directory: android-worker
+        run: gradle :inspector:assembleDebug --no-daemon --stacktrace
+      - name: Publicar como versión de prueba
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android-worker/inspector/build/outputs/apk/debug/inspector-debug.apk ShalomInspector.apk
+          gh release create "inspector-${{ github.run_number }}" ShalomInspector.apk \
+            --target "${{ github.sha }}" \
+            --title "Shalom Inspector #${{ github.run_number }} (prueba)" \
+            --notes "Lee las pantallas de la app Shalom. Descarga ShalomInspector.apk." \
+            --prerelease --latest=false
