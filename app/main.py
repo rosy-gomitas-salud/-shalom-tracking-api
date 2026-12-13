@@ -349,6 +349,8 @@ async def generar_clave(datos: NuevaClaveRequest, request: Request):
     dias = DURACIONES_DIAS.get(datos.duracion)
     if not dias:
         raise HTTPException(status_code=422, detail="Duración no válida.")
+    if not llavero.activo:
+        raise HTTPException(status_code=503, detail="Configura API_KEY maestra en Render antes de crear usuarios, para conservar el acceso de administración.")
     db = getattr(request.app.state, "database", None)
     if not db:
         raise HTTPException(status_code=503, detail="Configura DATABASE_URL para guardar usuarios y licencias")
