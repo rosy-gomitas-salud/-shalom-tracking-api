@@ -164,6 +164,12 @@ class Database:
             )
             return [dict(r) for r in rows]
 
+    async def api_users_exist(self) -> bool:
+        if not self.pool:
+            return False
+        async with self.pool.acquire() as conn:
+            return bool(await conn.fetchval("SELECT EXISTS(SELECT 1 FROM api_users)"))
+
     async def authenticate_api_user(self, key_hash: str) -> dict[str, Any] | None:
         if not self.pool:
             return None
