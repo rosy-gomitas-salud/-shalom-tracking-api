@@ -270,6 +270,16 @@ nav button:hover{background:var(--surface-2)}
 @media(max-width:899px){header{border-top-width:3px}nav button{padding:8px 6px}nav button.on{box-shadow:inset 0 -2px 0 var(--brand)}.docshero{padding:24px}}
 @media(max-width:520px){.card{padding:16px}.docshero{padding:20px}.docshero h2{font-size:27px}.top h1{font-size:13px}}
 
+
+/* Portal de clientes integrado en la navegación principal */
+.client-portal-shell{background:var(--surface);border:1px solid var(--border);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
+.client-portal-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:15px 18px;background:var(--brand-soft);border-bottom:1px solid var(--border)}
+.client-portal-head strong,.client-portal-head span{display:block}
+.client-portal-head strong{font-size:14px;color:var(--text)}
+.client-portal-head div span{font-size:12px;color:var(--muted);margin-top:3px}
+.client-portal-head .client-secure{font-size:11px;font-weight:700;color:var(--ok);white-space:nowrap}
+#clientPortalFrame{display:block;width:100%;height:820px;border:0;background:var(--bg)}
+@media(max-width:600px){#clientPortalFrame{height:980px}.client-portal-head{align-items:flex-start;flex-direction:column;gap:6px}}
 </style>
 </head>
 <body>
@@ -282,6 +292,7 @@ nav button:hover{background:var(--surface-2)}
   <nav aria-label="Navegación principal">
     <div class="navgroup">Desarrolladores</div>
     <button data-tab="documentacion"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4z"/><path d="M20 4h-3a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h2z"/></svg></span><span>Documentación</span></button>
+    <button data-tab="clientes"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1"/><path d="M16 11a3 3 0 1 0 0-6"/><path d="M18 14a5 5 0 0 1 3 5v1"/></svg></span><span>Portal de clientes</span></button>
     <div class="navgroup">Operaciones</div>
     <button data-tab="resumen" class="on"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><span>Resumen</span></button>
     <button data-tab="diagnostico"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg></span><span>Diagnóstico</span></button>
@@ -302,7 +313,7 @@ nav button:hover{background:var(--surface-2)}
   <div class="docshero" id="intro"><p class="eyebrow">API REST · v1</p><h2>Shalom Tracking API</h2><p>Consulta individual, seguimiento por lotes y monitoreo del servicio en un solo portal.</p><div class="btns"><a class="btn" href="/docs">Explorar API interactiva ↗</a><a class="btn" href="#rastreo" data-portal-tab="rastreo">Ir al rastreo individual</a></div></div>
   <div class="doclayout">
   <div class="doccontent">
-    <div class="card" id="doc-inicio"><h2>Primeros pasos</h2><p>Utiliza la URL base del servicio y realiza solicitudes HTTP con contenido JSON. Consulta Swagger para conocer todos los parámetros y esquemas vigentes.</p><div class="codeheader"><span>URL base</span><button type="button" data-copy="doc-base">Copiar</button></div><pre id="doc-base">https://shalom-tracking-api-free.onrender.com</pre><div class="docnote">Usa la API únicamente para consultar envíos propios o autorizados.</div><p>Portal de clientes: <a href="/portal-cliente">iniciar sesión y revisar órdenes completadas y posibles errores</a>. Entrega al cliente su llave API y este enlace.</p></div>
+    <div class="card" id="doc-inicio"><h2>Primeros pasos</h2><p>Utiliza la URL base del servicio y realiza solicitudes HTTP con contenido JSON. Consulta Swagger para conocer todos los parámetros y esquemas vigentes.</p><div class="codeheader"><span>URL base</span><button type="button" data-copy="doc-base">Copiar</button></div><pre id="doc-base">https://shalom-tracking-api-free.onrender.com</pre><div class="docnote">Usa la API únicamente para consultar envíos propios o autorizados.</div><div class="docnote">El portal de clientes está integrado en esta misma plataforma. Abre la pestaña «Portal de clientes» para iniciar sesión con la llave API de cada negocio y consultar únicamente sus propios envíos, resultados y errores.</div></div>
     <div class="card" id="doc-auth"><h2>Autenticación</h2><p>Si el servidor tiene configurada una clave de API, envíala en la cabecera X-API-Key. No publiques ni compartas tu clave en código de cliente.</p><div class="codeheader"><span>HTTP headers</span><button type="button" data-copy="doc-header">Copiar</button></div><pre id="doc-header">Content-Type: application/json
 X-API-Key: TU_API_KEY</pre></div>
     <div class="card" id="doc-track"><h2>Rastreo individual</h2><div class="endpoint"><span class="method post">POST</span><code>/api/v1/rastreo</code></div><p>Envía el número y el código de orden. La respuesta incluye el estado, agencias, movimientos y otros detalles disponibles.</p><div class="codeheader"><span>cURL · ejemplo con valores ficticios</span><button type="button" data-copy="doc-curl">Copiar</button></div><pre id="doc-curl">curl -X POST 'https://shalom-tracking-api-free.onrender.com/api/v1/rastreo' \
@@ -318,6 +329,13 @@ X-API-Key: TU_API_KEY</pre></div>
     <div class="card" id="doc-status"><h2>Estado y diagnóstico</h2><div class="endpoint"><span class="method get">GET</span><code>/health</code></div><div class="endpoint"><span class="method get">GET</span><code>/api/v1/estado</code></div><p>Consulta la disponibilidad y los indicadores del servicio. Los códigos HTTP indican el resultado de la solicitud: 2xx para éxito, 4xx para errores de solicitud o acceso, y 5xx para errores del servicio.</p><a class="btn" href="/docs">Ver esquemas completos en Swagger ↗</a></div>
   </div>
   <aside class="docaside"><b>En esta página</b><a href="#doc-inicio">Primeros pasos</a><a href="#doc-auth">Autenticación</a><a href="#doc-track">Rastreo individual</a><a href="#doc-batch">Rastreo masivo</a><a href="#doc-status">Estado y diagnóstico</a></aside>
+  </div>
+</section>
+<section id="clientes">
+  <div class="pagehead"><p class="eyebrow">Acceso de negocios</p><h2>Portal de clientes</h2><p>Consulta privada de órdenes, resultados y errores. Cada negocio accede con su propia llave API.</p></div>
+  <div class="client-portal-shell">
+    <div class="client-portal-head"><div><strong>Área privada de clientes</strong><span>Sesión aislada por llave API</span></div><span class="client-secure">● Conexión segura</span></div>
+    <iframe id="clientPortalFrame" title="Portal privado de clientes" src="/portal-cliente?embedded=1" loading="lazy" referrerpolicy="same-origin"></iframe>
   </div>
 </section>
 <!-- RESUMEN -->
