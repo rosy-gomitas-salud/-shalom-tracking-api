@@ -81,6 +81,13 @@ pre{background:#f7f5f5;color:#2a2224}
 .method.get{background:#eef1f5;color:#2f4661}.method.post{background:#e3f4ea;color:#12663d}.method.delete{background:var(--bad-soft);color:var(--bad)}.method.put,.method.patch{background:var(--warn-soft);color:var(--warn)}
 .toast{background:#1f1b1c;color:#fff}
 html{scroll-padding-top:140px}
+.btn-tema{flex:none;width:40px;height:40px;border-radius:12px;border:1px solid var(--line,var(--border));background:transparent;cursor:pointer;font-size:17px}
+html[data-tema=oscuro]{color-scheme:dark;--bg:#14070a;--surface:#220d12;--surface-2:#2d1219;--border:#ff5c732b;--text:#fbeef0;--muted:#c4a7ad;--brand:#ff6b80;--brand-soft:#4a1520;--ok:#5ee6a8;--ok-soft:#12301f;--warn:#ffc857;--warn-soft:#33240c;--bad:#ff8a94;--bad-soft:#43151b;--info:#ffb3bd;--info-soft:#35141b}
+[data-tema=oscuro] header{background:#17080c}
+[data-tema=oscuro] :is(.card,.kpi,input,textarea,select,.ep,.endpoint,.docshero,.step){background:var(--surface);color:var(--text)}
+[data-tema=oscuro] pre{background:#0f0507;color:#f3e3e6}[data-tema=oscuro] .logo,[data-tema=oscuro] .wa,[data-tema=oscuro] .btn.primary{background:#d0112f;color:#fff}
+[data-tema=oscuro] :is(.method.get,.method.post){background:#4a1520;color:#ffc4cc}
+@media(max-width:520px){.top{gap:6px!important;padding:10px 8px!important}.top h1{font-size:12.5px!important}.logo{width:30px!important;height:32px!important;flex-basis:30px!important}.top .pill{display:none}.wa{padding:7px 10px;font-size:12px}.btn-tema{width:36px;height:36px}}
 </style>
 </head>
 <body>
@@ -89,7 +96,7 @@ html{scroll-padding-top:140px}
     <div class="logo">S</div>
     <div class="grow"><h1>Shalom Tracking API</h1><small id="ver">Panel de control</small></div>
     <span class="pill" id="salud"><span class="dot"></span>Comprobando…</span>
-    <a class="wa" href="https://wa.me/51976205294?text=Hola%2C%20quiero%20pedir%20una%20API%20key" target="_blank" rel="noopener">Pedir API key</a>
+    <a class="wa" href="https://wa.me/51976205294?text=Hola%2C%20quiero%20pedir%20una%20API%20key" target="_blank" rel="noopener">Pedir API key</a><button type="button" class="btn-tema" aria-label="Cambiar entre fondo claro y oscuro">🌙</button>
   </div>
   <div class="sitemenu" aria-label="Secciones del sitio"><a href="#intro" data-site="inicio">Inicio</a><a href="#doc-guia" data-site="guia">Guía rápida</a><a href="#doc-ref" data-site="endpoints">Endpoints</a><a href="#resumen" data-site="panel">Panel</a><a href="/documentacion">Guía para clientes ↗</a></div>
   <nav aria-label="Navegación principal">
@@ -1082,6 +1089,13 @@ renderSesion();
  if(!location.hash){document.querySelector('nav button[data-tab="documentacion"]').click();}
  sync();
 })();
+</script>
+<script>
+(()=>{const raiz=document.documentElement,botones=document.querySelectorAll('.btn-tema');
+ const poner=t=>{raiz.dataset.tema=t;botones.forEach(b=>b.textContent=t==='oscuro'?'☀️':'🌙');};
+ let guardado='claro';try{guardado=localStorage.getItem('tema')||'claro';}catch{}
+ poner(guardado);
+ botones.forEach(b=>b.onclick=()=>{const t=raiz.dataset.tema==='oscuro'?'claro':'oscuro';poner(t);try{localStorage.setItem('tema',t);}catch{}});})();
 </script>
 </body>
 </html>
