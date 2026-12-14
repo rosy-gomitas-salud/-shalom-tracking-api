@@ -91,9 +91,10 @@ class ControlService : AccessibilityService() {
     private fun atenderTarea(t: JSONObject): JSONObject {
         val respuesta = JSONObject().put("id", t.getString("id"))
         val tipo = t.optString("tipo")
+        if (tipo == "registro") return registrar(t)
         if (tipo.isNotEmpty()) {
             return respuesta.put("tipo", tipo).put("ok", false)
-                .put("error", "Shalom Worker Nativo solo rastrea").put("datos", JSONObject().put("enviado", false))
+                .put("error", "Shalom Worker Nativo no admite esta tarea").put("datos", JSONObject().put("enviado", false))
         }
         val numero = t.getString("numero")
         val codigo = t.getString("codigo")
@@ -132,7 +133,7 @@ class ControlService : AccessibilityService() {
             c.connectTimeout = 15_000
             c.readTimeout = 45_000
             c.setRequestProperty("X-Worker-Key", clave)
-            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.2")
+            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.3")
             if (cuerpo != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -151,7 +152,7 @@ class ControlService : AccessibilityService() {
     // ------------------------------------------------------------ control de la app Shalom
     private class NoEncontrado : Exception("Shalom no encontró ese envío")
 
-    private fun nodos(): List<AccessibilityNodeInfo> {
+    internal fun nodos(): List<AccessibilityNodeInfo> {
         val raiz = rootInActiveWindow ?: return emptyList()
         if (raiz.packageName?.toString() != SHALOM) return emptyList()
         val lista = ArrayList<AccessibilityNodeInfo>()
@@ -163,12 +164,12 @@ class ControlService : AccessibilityService() {
         return lista
     }
 
-    private fun textoDe(n: AccessibilityNodeInfo) =
+    internal fun textoDe(n: AccessibilityNodeInfo) =
         listOfNotNull(n.contentDescription, n.text).joinToString("\n")
 
     private fun esResultado(l: List<AccessibilityNodeInfo>) = l.any { textoDe(it).contains("Desde el") }
 
-    private fun campos(l: List<AccessibilityNodeInfo>) =
+    internal fun campos(l: List<AccessibilityNodeInfo>) =
         l.filter { it.isEditable || it.className?.toString()?.endsWith("EditText") == true }
             .sortedBy { Rect().also(it::getBoundsInScreen).top }
 
@@ -176,7 +177,7 @@ class ControlService : AccessibilityService() {
         l.firstOrNull { textoDe(it).trim().equals("Buscar", true) }
 
     /** Toque en una posición relativa de la pantalla (respaldo si no hay nodo). */
-    private fun tocar(x: Float, y: Float) {
+    internal fun tocar(x: Float, y: Float) {
         val m = android.util.DisplayMetrics()
         @Suppress("DEPRECATION")
         getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(m)
@@ -208,10 +209,19 @@ class ControlService : AccessibilityService() {
         }
     }
 
-    private fun tocarPixel(x: Float, y: Float) {
+    internal fun tocarPixel(x: Float, y: Float) {
         val camino = Path().apply { moveTo(x, y) }
         dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 80)).build(),
+            null, null,
+        )
+    }
+
+    internal fun deslizar(desde: Float, hasta: Float, y: Float) {
+        val m = resources.displayMetrics
+        val camino = Path().apply { moveTo(m.widthPixels * desde, m.heightPixels * y); lineTo(m.widthPixels * hasta, m.heightPixels * y) }
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 250)).build(),
             null, null,
         )
     }
@@ -226,11 +236,12 @@ class ControlService : AccessibilityService() {
             // Solo se retrocede desde un resultado: desde el formulario se cerraría la app
             if (esResultado(l)) volverAlFormulario()
             else if (enFormulario(l)) return
+            else if (enRegistro(l)) performGlobalAction(GLOBAL_ACTION_BACK)
         }
         throw Exception("No llegué al formulario. Pantalla: ${resumen()}")
     }
 
-    private fun escribir(indice: Int, y: Float, valor: String) {
+    internal fun escribir(indice: Int, y: Float, valor: String, exacto: Boolean = true) {
         val nodo = campos(nodos()).getOrNull(indice)
         if (nodo != null) {
             nodo.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
@@ -245,8 +256,9 @@ class ControlService : AccessibilityService() {
         foco.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         Thread.sleep(500)
         foco.refresh()
+        val esperado = valor.replace(" ", "")
         fun limpio() = foco.text?.toString().orEmpty().replace(" ", "")
-        if (!limpio().equals(valor, true)) {
+        if (!limpio().equals(esperado, true)) {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("v", valor))
             val todo = Bundle().apply {
                 putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
@@ -257,10 +269,10 @@ class ControlService : AccessibilityService() {
             Thread.sleep(500)
             foco.refresh()
         }
-        if (!limpio().equals(valor, true)) throw Exception("El campo ${indice + 1} no aceptó el texto")
+        if (exacto && !limpio().equals(esperado, true)) throw Exception("El campo ${indice + 1} no aceptó el texto")
     }
 
-    private fun tecladoAbierto() = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    internal fun tecladoAbierto() = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
     private fun rastrear(numero: String, codigo: String): Resultado {
         abrirFormulario()
@@ -285,7 +297,7 @@ class ControlService : AccessibilityService() {
     }
 
     /** Diagnóstico corto y sin números largos. */
-    private fun resumen(): String {
+    internal fun resumen(): String {
         val l = nodos()
         if (l.isEmpty()) return "la app Shalom no está al frente"
         val textos = l.map(::textoDe).filter { it.isNotBlank() }.joinToString(" | ")

@@ -1,0 +1,242 @@
+package pe.shalom.nativo
+
+import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONObject
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** Registro de un envío en la app Shalom. Solo pulsa «Crear orden de servicio» si confirmar=true. */
+
+private class FallaRegistro(val fase: String, msg: String) : Exception(msg)
+
+private enum class Pantalla { EXITO_DIALOGO, EXITO, DETALLE, CLAVE, COBRO, DECLARACION, DOCUMENTOS, SOBREPROTEGIDO,
+    DESTINATARIO, REMITENTE, TARIFA, BUSCADOR, RUTA, PRODUCTO, MENU, INICIO, OTRA }
+
+private fun ControlService.hay(l: List<AccessibilityNodeInfo>, parte: String) =
+    l.any { Texto.norm(textoDe(it)).contains(parte) }
+
+private fun ControlService.nodo(l: List<AccessibilityNodeInfo>, exacto: String) =
+    l.firstOrNull { Texto.norm(textoDe(it)) == exacto }
+
+private fun caja(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen)
+
+private fun ControlService.pulsar(n: AccessibilityNodeInfo) {
+    if (!n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) caja(n).let { tocarPixel(it.exactCenterX(), it.exactCenterY()) }
+}
+
+private fun ControlService.boton(texto: String) {
+    val n = nodo(nodos(), texto) ?: throw FallaRegistro("boton", "No encontré «$texto». Pantalla: ${resumen()}")
+    pulsar(n)
+}
+
+private fun ControlService.pantalla(l: List<AccessibilityNodeInfo>): Pantalla {
+    val t = Texto.norm(l.joinToString(" ") { textoDe(it) })
+    return when {
+        "orden de servicio registrada" in t -> Pantalla.EXITO_DIALOGO
+        "envio registrado" in t -> Pantalla.EXITO
+        "registrar otro" in t -> Pantalla.DETALLE
+        "clave de seguridad" in t -> Pantalla.CLAVE
+        "cobro seguro" in t -> Pantalla.COBRO
+        // La lista de contenidos abierta tapa el título, por eso también se reconoce por sus opciones
+        "declaracion jurada" in t || "(uso personal)" in t -> Pantalla.DECLARACION
+        "documentacion" in t -> Pantalla.DOCUMENTOS
+        "sobreprotegido" in t -> Pantalla.SOBREPROTEGIDO
+        "quien recibira" in t || "registrar destinatario" in t -> Pantalla.DESTINATARIO
+        "quien realiza" in t || "registrar remitente" in t -> Pantalla.REMITENTE
+        "de la tarifa" in t -> Pantalla.TARIFA
+        "deseas enviar" in t && "tipo de producto" in t -> Pantalla.PRODUCTO
+        "deseas enviar" in t -> Pantalla.RUTA
+        campos(l).size == 2 && "destino" in t && "rastrea" !in t -> Pantalla.BUSCADOR
+        "cerrar sesion" in t -> Pantalla.MENU
+        "rastrea tu envio" in t -> Pantalla.INICIO
+        else -> Pantalla.OTRA
+    }
+}
+
+/** ¿Quedó la app dentro del registro? (para salir antes de rastrear) */
+fun ControlService.enRegistro(l: List<AccessibilityNodeInfo>) =
+    pantalla(l) !in setOf(Pantalla.INICIO, Pantalla.OTRA)
+
+private fun ControlService.irAlInicio() {
+    val lanzar = packageManager.getLaunchIntentForPackage(ControlService.SHALOM)
+        ?: throw FallaRegistro("app", "La app Shalom no está instalada")
+    startActivity(lanzar.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    repeat(30) {
+        Thread.sleep(900)
+        val l = nodos()
+        when (pantalla(l)) {
+            Pantalla.INICIO -> return
+            Pantalla.OTRA -> Unit // cargando
+            Pantalla.EXITO_DIALOGO -> nodo(l, "ok")?.let { pulsar(it) }
+            else -> performGlobalAction(GLOBAL_ACTION_BACK)
+        }
+    }
+    throw FallaRegistro("inicio", "No llegué al inicio de Shalom. Pantalla: ${resumen()}")
+}
+
+private fun ControlService.elegirPaquete(paquete: String) {
+    val buscado = Texto.tarjeta(paquete)
+    for (paso in 0..20) {
+        val l = nodos()
+        val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }.width()
+        val centrada = l.any {
+            val primera = Texto.norm(textoDe(it).trim().substringBefore('\n'))
+            primera == buscado && caja(it).centerX() in (ancho * 3 / 10)..(ancho * 7 / 10)
+        }
+        if (centrada) return
+        if (paso < 7) deslizar(0.8f, 0.2f, 0.36f) else deslizar(0.2f, 0.8f, 0.36f)
+        Thread.sleep(900)
+    }
+    throw FallaRegistro("paquete", "No encontré el tipo de paquete «$paquete»")
+}
+
+private fun ControlService.elegirAgencia(campo: Int, nombre: String) {
+    escribir(campo, if (campo == 0) 0.19f else 0.27f, nombre)
+    val buscado = Texto.norm(nombre)
+    repeat(10) {
+        Thread.sleep(900)
+        // La opción exacta (no la del cuadro de texto): distingue «OLMOS» de «OLMOS - AEREO»
+        val opcion = nodos().firstOrNull {
+            !it.isEditable && it.className?.toString()?.endsWith("EditText") != true &&
+                Texto.norm(textoDe(it).trim().substringBefore('\n')) == buscado
+        }
+        if (opcion != null) { pulsar(opcion); Thread.sleep(900); return }
+    }
+    throw FallaRegistro("agencia", "La agencia «$nombre» no apareció en la lista")
+}
+
+private fun ControlService.valorCampo(i: Int) = campos(nodos()).getOrNull(i)?.text?.toString()?.trim().orEmpty()
+
+private fun ControlService.destinatario(t: JSONObject) {
+    val dni = t.getString("dni")
+    escribir(0, 0.61f, dni)
+    if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
+    Thread.sleep(3500) // si el DNI ya existe, Shalom rellena solo
+    val (paterno, materno) = Texto.apellidos(t.getString("apellidos"))
+    val datos = listOf(1 to t.getString("nombres"), 2 to paterno, 3 to materno, 4 to t.optString("celular").takeIf { it != "null" }.orEmpty())
+    for ((i, valor) in datos) {
+        // Un campo vacío muestra su etiqueta: solo se respeta lo que Shalom haya autocompletado
+        val actual = campos(nodos()).getOrNull(i) ?: throw FallaRegistro("destinatario", "Falta un campo. ${resumen()}")
+        val texto = actual.text?.toString()?.trim().orEmpty()
+        val vacio = texto.isEmpty() || actual.isShowingHintText ||
+            listOf("nombre", "apellido", "celular", "telefono").any { it in Texto.norm(texto) }
+        if (vacio && valor.isNotBlank()) {
+            escribir(i, 0.61f + i * 0.085f, valor, exacto = false)
+            if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
+        }
+    }
+    if (valorCampo(0) != dni) throw FallaRegistro("destinatario", "El DNI en pantalla no coincide")
+    boton("registrar destinatario")
+}
+
+private fun ControlService.teclearClave(clave: String) {
+    // El teclado de Shalom cambia de orden: se busca cada dígito por su texto
+    for (d in clave) {
+        val tecla = nodos().filter { textoDe(it).trim() == d.toString() }.maxByOrNull { caja(it).top }
+            ?: throw FallaRegistro("clave", "No encontré la tecla de la clave")
+        pulsar(tecla)
+        Thread.sleep(350)
+    }
+}
+
+fun ControlService.registrar(t: JSONObject): JSONObject {
+    val confirmar = t.optBoolean("confirmar", false)
+    val huella = t.optString("huella")
+    val prefs = getSharedPreferences("registro", android.content.Context.MODE_PRIVATE)
+    val hoy = LocalDate.now(ZoneId.of("America/Lima")).toString()
+    val datos = JSONObject().put("enviado", false)
+    val respuesta = JSONObject().put("id", t.getString("id")).put("tipo", "registro").put("datos", datos)
+    val limite = System.currentTimeMillis() + 105_000
+    try {
+        if (confirmar && huella.isNotBlank() && !t.optBoolean("forzar", false) && prefs.getString(huella, "") == hoy)
+            throw FallaRegistro("duplicado", "Este teléfono ya registró este envío hoy (nada se envió)")
+        val origen = t.getString("origen")
+        val destino = t.getString("destino")
+        irAlInicio()
+        var anterior = Pantalla.OTRA
+        var repetidas = 0
+        while (System.currentTimeMillis() < limite) {
+            Thread.sleep(900)
+            val l = nodos()
+            val p = pantalla(l)
+            repetidas = if (p == anterior) repetidas + 1 else 0
+            anterior = p
+            if (repetidas > 8) throw FallaRegistro(p.name.lowercase(), "La pantalla no avanza: ${resumen()}")
+            ControlService.estado = "✎ Registrando: ${p.name.lowercase()}"
+            when (p) {
+                Pantalla.INICIO -> {
+                    val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }
+                    val puntos = l.firstOrNull {
+                        val r = caja(it)
+                        it.isClickable && r.centerX() > ancho.width() * 0.8f && r.centerY() < ancho.height() * 0.2f
+                    }
+                    if (puntos != null) pulsar(puntos) else tocar(0.91f, 0.138f)
+                }
+                Pantalla.MENU -> boton("registra")
+                Pantalla.PRODUCTO -> { elegirPaquete(t.optString("paquete", "XXS")); boton("continuar") }
+                Pantalla.RUTA -> {
+                    val resumenRuta = Texto.norm(l.joinToString("\n") { textoDe(it) })
+                    if (l.any { Texto.norm(textoDe(it)).startsWith("cambia") }) {
+                        if (Texto.norm(origen) !in resumenRuta || Texto.norm(destino) !in resumenRuta)
+                            throw FallaRegistro("ruta", "La ruta en pantalla no coincide con el pedido")
+                        boton("continuar")
+                    } else {
+                        val buscar = l.firstOrNull { "origen y destino" in Texto.norm(textoDe(it)) }
+                        if (buscar != null) pulsar(buscar) else tocar(0.5f, 0.63f)
+                    }
+                }
+                Pantalla.BUSCADOR -> { elegirAgencia(0, origen); elegirAgencia(1, destino) }
+                Pantalla.TARIFA, Pantalla.DOCUMENTOS, Pantalla.SOBREPROTEGIDO -> boton("continuar")
+                Pantalla.REMITENTE -> boton("registrar remitente")
+                Pantalla.DESTINATARIO -> destinatario(t)
+                Pantalla.DECLARACION -> {
+                    val pedido = t.getString("contenido")
+                    val opciones = l.filter { "(uso personal)" in Texto.norm(textoDe(it)) }
+                    val cerrado = nodo(l, "continuar") != null
+                    val elegida = opciones.firstOrNull { Texto.esContenido(textoDe(it), pedido) }
+                    when {
+                        cerrado && elegida != null -> boton("continuar")
+                        !cerrado && elegida != null -> pulsar(elegida)
+                        !cerrado -> throw FallaRegistro("contenido", "No existe el contenido «$pedido» en la lista")
+                        else -> pulsar(opciones.firstOrNull() ?: nodo(l, "seleccionar")
+                            ?: throw FallaRegistro("contenido", "No abrí la lista de contenidos"))
+                    }
+                }
+                Pantalla.COBRO -> boton("continuar sin el servicio")
+                Pantalla.CLAVE -> {
+                    teclearClave(t.getString("clave"))
+                    Thread.sleep(700)
+                    if (nodo(nodos(), "crear orden de servicio") == null)
+                        throw FallaRegistro("clave", "No apareció «Crear orden de servicio»")
+                    if (!confirmar) return respuesta.put("ok", true) // MODO PRUEBA: aquí se detiene
+                    if (System.currentTimeMillis() > limite - 25_000)
+                        throw FallaRegistro("tiempo", "Sin tiempo para confirmar con seguridad (nada se envió)")
+                    datos.put("enviado", true)
+                    prefs.edit().putString(huella, hoy).commit()
+                    boton("crear orden de servicio")
+                    return respuesta.put("ok", true).also { leerRegistro(datos) }
+                }
+                Pantalla.EXITO_DIALOGO, Pantalla.EXITO, Pantalla.DETALLE, Pantalla.OTRA -> Unit
+            }
+        }
+        throw FallaRegistro("tiempo", "Tiempo agotado. ${resumen()}")
+    } catch (e: Exception) {
+        datos.put("fase", (e as? FallaRegistro)?.fase ?: "error")
+        return respuesta.put("ok", false).put("error", (e.message ?: e.javaClass.simpleName).take(300))
+    }
+}
+
+/** Tras crear la orden: acepta el aviso y lee «N° de registro». Nunca vuelve a pulsar «Crear». */
+private fun ControlService.leerRegistro(datos: JSONObject) {
+    repeat(20) {
+        Thread.sleep(1000)
+        val l = nodos()
+        nodo(l, "ok")?.let { pulsar(it) }
+        Texto.nRegistro(l.joinToString(" ") { n -> textoDe(n) })?.let { numero ->
+            datos.put("n_registro", numero)
+            return
+        }
+    }
+}
