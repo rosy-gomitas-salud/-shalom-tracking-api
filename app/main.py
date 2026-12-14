@@ -251,6 +251,13 @@ async def panel():
     return FileResponse(PANEL, media_type="text/html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/documentacion", include_in_schema=False)
+async def documentacion_clientes():
+    """Guía pública para compartir con clientes; no expone funciones de administración."""
+    return FileResponse(PANEL.with_name("docs.html"), media_type="text/html",
+                        headers={"X-Frame-Options": "DENY"})
+
+
 @app.get("/api/v1/estado", tags=["Diagnóstico"], dependencies=[Depends(verificar_api_key)])
 async def estado(c: ShalomClient = Depends(cliente)):
     """Configuración efectiva (sin secretos), contadores y últimas 50 consultas."""

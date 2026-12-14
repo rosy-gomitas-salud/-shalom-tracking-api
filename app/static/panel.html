@@ -91,7 +91,7 @@ html{scroll-padding-top:140px}
     <span class="pill" id="salud"><span class="dot"></span>Comprobando…</span>
     <a class="wa" href="https://wa.me/51976205294?text=Hola%2C%20quiero%20pedir%20una%20API%20key" target="_blank" rel="noopener">Pedir API key</a>
   </div>
-  <div class="sitemenu" aria-label="Secciones del sitio"><a href="#intro" data-site="inicio">Inicio</a><a href="#doc-guia" data-site="guia">Guía rápida</a><a href="#doc-ref" data-site="endpoints">Endpoints</a><a href="#resumen" data-site="panel">Panel</a></div>
+  <div class="sitemenu" aria-label="Secciones del sitio"><a href="#intro" data-site="inicio">Inicio</a><a href="#doc-guia" data-site="guia">Guía rápida</a><a href="#doc-ref" data-site="endpoints">Endpoints</a><a href="#resumen" data-site="panel">Panel</a><a href="/documentacion">Guía para clientes ↗</a></div>
   <nav aria-label="Navegación principal">
     <div class="navgroup">Desarrolladores</div>
     <button data-tab="documentacion"><span class="navicon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 4h7a3 3 0 0 1 3 3v14a4 4 0 0 0-4-3H4z"/><path d="M20 4h-3a3 3 0 0 0-3 3v14a4 4 0 0 1 4-3h2z"/></svg></span><span>Documentación</span></button>
@@ -1070,7 +1070,7 @@ renderSesion();
 </script>
 <script>
 (()=>{
- const links=[...document.querySelectorAll('.sitemenu a')];
+ const links=[...document.querySelectorAll('.sitemenu a[data-site]')];
  const sync=()=>{const docs=document.getElementById('documentacion').classList.contains('on');document.body.classList.toggle('modo-docs',docs);
   const h=location.hash;const act=!docs?'panel':h==='#doc-guia'?'guia':h==='#doc-ref'?'endpoints':'inicio';
   links.forEach(a=>a.classList.toggle('on',a.dataset.site===act));};
