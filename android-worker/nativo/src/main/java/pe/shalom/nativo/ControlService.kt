@@ -135,7 +135,7 @@ class ControlService : AccessibilityService() {
             c.connectTimeout = 15_000
             c.readTimeout = 45_000
             c.setRequestProperty("X-Worker-Key", clave)
-            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.8")
+            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.9")
             if (cuerpo != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -215,6 +215,15 @@ class ControlService : AccessibilityService() {
         val camino = Path().apply { moveTo(x, y) }
         dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 80)).build(),
+            null, null,
+        )
+    }
+
+    internal fun deslizarArriba() {
+        val m = resources.displayMetrics
+        val camino = Path().apply { moveTo(m.widthPixels * 0.5f, m.heightPixels * 0.75f); lineTo(m.widthPixels * 0.5f, m.heightPixels * 0.3f) }
+        dispatchGesture(
+            GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(camino, 0, 250)).build(),
             null, null,
         )
     }

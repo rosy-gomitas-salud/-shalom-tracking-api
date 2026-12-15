@@ -286,7 +286,9 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
                     datos.put("enviado", true)
                     prefs.edit().putString(huella, hoy).commit()
                     boton("crear orden de servicio")
-                    return respuesta.put("ok", true).also { leerRegistro(datos) }
+                    leerRegistro(datos)
+                    if (System.currentTimeMillis() < limite - 15_000) runCatching { registrarOtro() }
+                    return respuesta.put("ok", true)
                 }
                 Pantalla.EXITO_DIALOGO, Pantalla.EXITO, Pantalla.DETALLE, Pantalla.OTRA -> Unit
             }
@@ -295,6 +297,16 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
     } catch (e: Exception) {
         datos.put("fase", (e as? FallaRegistro)?.fase ?: "error")
         return respuesta.put("ok", false).put("error", (e.message ?: e.javaClass.simpleName).take(300))
+    }
+}
+
+/** Cierra como a mano: «Ver Detalle», bajar y «Registrar otro envío». El registro ya está hecho. */
+private fun ControlService.registrarOtro() {
+    nodo(nodos(), "ver detalle")?.let { pulsar(it); Thread.sleep(1500) } ?: return
+    repeat(4) {
+        nodo(nodos(), "registrar otro envio")?.let { pulsar(it); return }
+        deslizarArriba()
+        Thread.sleep(900)
     }
 }
 
