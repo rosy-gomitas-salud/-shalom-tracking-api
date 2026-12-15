@@ -10,17 +10,18 @@ object Grabador {
     private val texto = StringBuilder()
     private var ultima = ""
     private var pantallas = 0
+    private var inicio = 0L
 
     fun empezar(s: ControlService) {
         if (activo) return
-        synchronized(texto) { texto.setLength(0); ultima = ""; pantallas = 0 }
+        synchronized(texto) { texto.setLength(0); ultima = ""; pantallas = 0; inicio = System.currentTimeMillis() }
         activo = true
         Thread {
             while (activo && ControlService.activo === s) {
                 try {
                     foto(s)
                     ControlService.estado = "⏺ Grabando: $pantallas pantallas"
-                    Thread.sleep(500)
+                    Thread.sleep(250)
                 } catch (e: Exception) {
                     anotar("! ${e.javaClass.simpleName}")
                 }
@@ -37,7 +38,23 @@ object Grabador {
     fun toque(n: AccessibilityNodeInfo) {
         // Los toques del teclado de la clave no se anotan
         if (!activo || n.packageName?.toString() != ControlService.SHALOM || "clave de seguridad" in Texto.norm(ultima)) return
-        anotar("TOQUE ${linea(n)}")
+        anotar("TOQUE ${linea(n)} | ${Rect().also(n::getBoundsInScreen).flattenToString()}")
+    }
+
+    /** Deslizamientos, escritura, foco, pulsaciones largas y ventanas, con su tiempo. */
+    fun evento(e: android.view.accessibility.AccessibilityEvent) {
+        if (!activo || e.packageName?.toString() != ControlService.SHALOM) return
+        val n = e.source
+        val donde = n?.let { val r = Rect().also(it::getBoundsInScreen); "${r.centerX()},${r.centerY()}" } ?: "?"
+        val tipo = when (e.eventType) {
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SCROLLED -> "DESLIZAR $donde dx=${e.scrollDeltaX} dy=${e.scrollDeltaY} x=${e.scrollX} y=${e.scrollY}"
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED -> "ESCRIBIR $donde largo=${e.text.joinToString("").length}"
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED -> "FOCO $donde"
+            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_LONG_CLICKED -> "TOQUE_LARGO $donde"
+            android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> "VENTANA ${e.className}"
+            else -> return
+        }
+        anotar(tipo)
     }
 
     private fun foto(s: ControlService) {
@@ -64,6 +81,6 @@ object Grabador {
     }
 
     private fun anotar(s: String) {
-        synchronized(texto) { if (texto.length < 60_000) texto.append(s).append('\n') }
+        synchronized(texto) { if (texto.length < 120_000) texto.append('[').append(System.currentTimeMillis() - inicio).append("ms] ").append(s).append('\n') }
     }
 }
