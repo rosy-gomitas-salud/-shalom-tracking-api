@@ -63,6 +63,22 @@ class MainActivity : Activity() {
             if (!ControlService.conectado) servicio()?.atender()
         }
         boton("Desconectar") { ControlService.conectado = false; ControlService.estado = "Desconectado" }
+        boton("⏺ Grabar un registro a mano") {
+            servicio()?.let {
+                ControlService.conectado = false // que la API no toque la pantalla mientras se graba
+                Grabador.empezar(it)
+                packageManager.getLaunchIntentForPackage(ControlService.SHALOM)?.let(::startActivity)
+            }
+        }
+        boton("⏹ Terminar y copiar la grabación") {
+            val grabado = Grabador.terminar()
+            if (grabado.isBlank()) Toast.makeText(this, "No hay nada grabado", Toast.LENGTH_SHORT).show()
+            else {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("grabacion", grabado))
+                startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, grabado), "Enviar grabación"))
+            }
+        }
         boton("Copiar mensaje") {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("estado", lbl.text))
         }
