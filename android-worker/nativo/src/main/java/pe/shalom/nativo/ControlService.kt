@@ -135,7 +135,7 @@ class ControlService : AccessibilityService() {
             c.connectTimeout = 15_000
             c.readTimeout = 45_000
             c.setRequestProperty("X-Worker-Key", clave)
-            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.7")
+            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.8")
             if (cuerpo != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")

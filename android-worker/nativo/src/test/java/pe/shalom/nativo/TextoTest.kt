@@ -7,6 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextoTest {
+    @Test fun espaciosDeShalom() {
+        assertEquals("a donde deseas enviar", Texto.norm("A dónde deseas\u00a0 enviar"))
+    }
+
     @Test fun apellidos() {
         assertEquals("PEREZ" to "SOTO", Texto.apellidos("PEREZ SOTO"))
         assertEquals("DE LA CRUZ" to "SOTO", Texto.apellidos("DE LA CRUZ SOTO"))

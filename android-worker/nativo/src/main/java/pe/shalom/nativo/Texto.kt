@@ -5,7 +5,7 @@ import java.text.Normalizer
 /** Funciones puras del registro (se prueban sin teléfono). */
 object Texto {
     fun norm(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD)
-        .replace(Regex("\\p{Mn}+"), "").lowercase().replace(Regex("\\s+"), " ").trim()
+        .replace(Regex("\\p{Mn}+"), "").lowercase().replace(Regex("[\\s\\p{Z}]+"), " ").trim()
 
     /** «DE LA CRUZ PEREZ» → paterno «DE LA CRUZ», materno «PEREZ». */
     fun apellidos(todo: String): Pair<String, String> {

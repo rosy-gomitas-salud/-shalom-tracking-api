@@ -12,7 +12,7 @@ import java.time.ZoneId
 private class FallaRegistro(val fase: String, msg: String) : Exception(msg)
 
 private enum class Pantalla { EXITO_DIALOGO, EXITO, DETALLE, CLAVE, COBRO, DECLARACION, DOCUMENTOS, SOBREPROTEGIDO,
-    DESTINATARIO, REMITENTE, TARIFA, BUSCADOR, RUTA, PRODUCTO, MENU, INICIO, OTRA }
+    DESTINATARIO, REMITENTE, TARIFA, AVISO, BUSCADOR, RUTA, PRODUCTO, MENU, INICIO, OTRA }
 
 private fun ControlService.hay(l: List<AccessibilityNodeInfo>, parte: String) =
     l.any { Texto.norm(textoDe(it)).contains(parte) }
@@ -35,8 +35,9 @@ private fun ControlService.pantalla(l: List<AccessibilityNodeInfo>): Pantalla {
     val t = Texto.norm(l.joinToString(" ") { textoDe(it) })
     return when {
         "orden de servicio registrada" in t -> Pantalla.EXITO_DIALOGO
+        "registrar otro" in t || "detalle del envio" in t -> Pantalla.DETALLE
         "envio registrado" in t -> Pantalla.EXITO
-        "registrar otro" in t -> Pantalla.DETALLE
+        "registrado correctamente" in t -> Pantalla.AVISO
         "clave de seguridad" in t -> Pantalla.CLAVE
         "cobro seguro" in t -> Pantalla.COBRO
         // La lista de contenidos abierta tapa el título, por eso también se reconoce por sus opciones
@@ -48,7 +49,7 @@ private fun ControlService.pantalla(l: List<AccessibilityNodeInfo>): Pantalla {
         "de la tarifa" in t -> Pantalla.TARIFA
         "deseas enviar" in t && "tipo de producto" in t -> Pantalla.PRODUCTO
         "deseas enviar" in t -> Pantalla.RUTA
-        campos(l).size == 2 && "destino" in t && "rastrea" !in t -> Pantalla.BUSCADOR
+        nodo(l, "cerrar") != null && campos(l).size in 1..2 -> Pantalla.BUSCADOR
         "cerrar sesion" in t -> Pantalla.MENU
         "rastrea tu envio" in t -> Pantalla.INICIO
         else -> Pantalla.OTRA
@@ -61,6 +62,8 @@ fun ControlService.enRegistro(l: List<AccessibilityNodeInfo>) =
 
 /** La app Shalom ignora a veces el «atrás» del teléfono: se toca su flecha de arriba a la izquierda. */
 fun ControlService.flechaAtras() {
+    // La pantalla «Envío registrado» no tiene flecha: se sale por «Ver Detalle»
+    nodo(nodos(), "ver detalle")?.let { pulsar(it); return }
     val pantalla = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }
     val flecha = nodos().firstOrNull {
         val r = caja(it)
@@ -80,7 +83,7 @@ private fun ControlService.irAlInicio() {
             // Desde «tipo de producto» ya se puede registrar (es como queda tras «Registrar otro envío»)
             Pantalla.INICIO, Pantalla.PRODUCTO -> return
             Pantalla.OTRA -> Unit // cargando
-            Pantalla.EXITO_DIALOGO -> nodo(l, "ok")?.let { pulsar(it) }
+            Pantalla.EXITO_DIALOGO, Pantalla.AVISO -> nodo(l, "ok")?.let { pulsar(it) }
             else -> flechaAtras()
         }
     }
@@ -98,6 +101,10 @@ private fun ControlService.elegirPaquete(paquete: String, yaElegido: Boolean): B
             // XXS viene marcado por defecto; otro tamaño debe haberse elegido antes de salir
             if (yaElegido || buscado == Texto.tarjeta("XXS")) return false
             throw FallaRegistro("paquete", "Shalom salió de «tipo de producto» sin elegir «$paquete»")
+        }
+        if (l.none { Texto.norm(textoDe(it)).let { x -> "caja" in x || "sobre" in x } }) {
+            Thread.sleep(900) // las tarjetas aún están cargando
+            continue
         }
         val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }.width().coerceAtLeast(1)
         var centrada = false
@@ -118,7 +125,8 @@ private fun ControlService.elegirPaquete(paquete: String, yaElegido: Boolean): B
 }
 
 private fun ControlService.elegirAgencia(campo: Int, nombre: String) {
-    escribir(campo, if (campo == 0) 0.19f else 0.27f, nombre)
+    for (i in 0 until 8) { if (campos(nodos()).size > campo) break; Thread.sleep(700) }
+    escribir(campo, if (campo == 0) 0.23f else 0.31f, nombre)
     val buscado = Texto.norm(nombre)
     repeat(10) {
         Thread.sleep(900)
@@ -136,14 +144,29 @@ private fun ControlService.valorCampo(i: Int) = campos(nodos()).getOrNull(i)?.te
 
 private fun ControlService.destinatario(t: JSONObject) {
     val dni = t.getString("dni")
+    fun textos() = nodos().filter { !it.isEditable }.map { textoDe(it).trim() }.filter { it.isNotEmpty() }.toSet()
+    val antes = textos()
     escribir(0, 0.61f, dni)
     if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
-    Thread.sleep(3500) // si el DNI ya existe, Shalom rellena solo
+    // Si el DNI ya existe, Shalom muestra los nombres como texto (sin campos que llenar)
+    var nuevos = emptySet<String>()
+    for (i in 0 until 10) {
+        Thread.sleep(1000)
+        val l = nodos()
+        if (hay(l, "cargando")) continue
+        nuevos = textos() - antes
+        if (i >= 2 && (campos(l).size > 1 || nuevos.isNotEmpty())) break
+    }
+    if (valorCampo(0).let { it.isNotEmpty() && it != dni })
+        throw FallaRegistro("destinatario", "El DNI en pantalla no coincide")
+    val total = campos(nodos()).size
+    if (total <= 1 && nuevos.isEmpty())
+        throw FallaRegistro("destinatario", "Shalom no mostró los datos del destinatario. ${resumen()}")
     val (paterno, materno) = Texto.apellidos(t.getString("apellidos"))
     val datos = listOf(1 to t.getString("nombres"), 2 to paterno, 3 to materno, 4 to t.optString("celular").takeIf { it != "null" }.orEmpty())
     for ((i, valor) in datos) {
         // Un campo vacío muestra su etiqueta: solo se respeta lo que Shalom haya autocompletado
-        val actual = campos(nodos()).getOrNull(i) ?: throw FallaRegistro("destinatario", "Falta un campo. ${resumen()}")
+        val actual = campos(nodos()).getOrNull(i) ?: continue
         val texto = actual.text?.toString()?.trim().orEmpty()
         val vacio = texto.isEmpty() || actual.isShowingHintText ||
             listOf("nombre", "apellido", "celular", "telefono").any { it in Texto.norm(texto) }
@@ -152,8 +175,8 @@ private fun ControlService.destinatario(t: JSONObject) {
             if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
         }
     }
-    if (valorCampo(0) != dni) throw FallaRegistro("destinatario", "El DNI en pantalla no coincide")
     boton("registrar destinatario")
+    Thread.sleep(1500)
 }
 
 private fun ControlService.teclearClave(clave: String) {
@@ -189,7 +212,7 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
             val p = pantalla(l)
             repetidas = if (p == anterior) repetidas + 1 else 0
             anterior = p
-            if (repetidas > 8) throw FallaRegistro(p.name.lowercase(), "La pantalla no avanza: ${resumen()}")
+            if (repetidas > 15) throw FallaRegistro(p.name.lowercase(), "La pantalla no avanza: ${resumen()}")
             ControlService.estado = "✎ Registrando: ${p.name.lowercase()}"
             when (p) {
                 Pantalla.INICIO -> {
@@ -218,7 +241,24 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
                     }
                 }
                 Pantalla.BUSCADOR -> { elegirAgencia(0, origen); elegirAgencia(1, destino) }
-                Pantalla.TARIFA, Pantalla.DOCUMENTOS, Pantalla.SOBREPROTEGIDO -> boton("continuar")
+                // La tarifa tarda en cargar: se espera el precio y el botón
+                Pantalla.TARIFA -> {
+                    val precio = l.any { Regex("s/ ?\\d").containsMatchIn(Texto.norm(textoDe(it))) }
+                    val seguir = nodo(l, "continuar")
+                    if (precio && seguir != null) pulsar(seguir)
+                }
+                Pantalla.DOCUMENTOS -> nodo(l, "continuar")?.let { pulsar(it) }
+                Pantalla.SOBREPROTEGIDO -> {
+                    // Marca el círculo de «No deseo el servicio» (a la derecha de su texto)
+                    nodo(l, "no deseo el servicio")?.let { etiqueta ->
+                        val e = caja(etiqueta)
+                        l.firstOrNull { it.isClickable && caja(it).let { c ->
+                            c.centerX() > e.centerX() && kotlin.math.abs(c.centerY() - e.centerY()) < e.height() + 20 } }
+                            ?.let { pulsar(it); Thread.sleep(600) }
+                    }
+                    boton("continuar")
+                }
+                Pantalla.AVISO -> boton("ok")
                 Pantalla.REMITENTE -> boton("registrar remitente")
                 Pantalla.DESTINATARIO -> destinatario(t)
                 Pantalla.DECLARACION -> {
