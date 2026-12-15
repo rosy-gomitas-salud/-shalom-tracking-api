@@ -37,7 +37,7 @@ private fun ControlService.pantalla(l: List<AccessibilityNodeInfo>): Pantalla {
         "orden de servicio registrada" in t -> Pantalla.EXITO_DIALOGO
         "registrar otro" in t || "detalle del envio" in t -> Pantalla.DETALLE
         "envio registrado" in t -> Pantalla.EXITO
-        "registrado correctamente" in t -> Pantalla.AVISO
+        "registrado correctamente" in t || "creada correctamente" in t -> Pantalla.AVISO
         "clave de seguridad" in t -> Pantalla.CLAVE
         "cobro seguro" in t -> Pantalla.COBRO
         // La lista de contenidos abierta tapa el título, por eso también se reconoce por sus opciones
@@ -155,6 +155,8 @@ private fun ControlService.destinatario(t: JSONObject) {
         val l = nodos()
         if (hay(l, "cargando")) continue
         nuevos = textos() - antes
+        // Persona nueva: el campo del nombre aparece un momento después del aviso
+        if (hay(l, "documento no registrado") && campos(l).size < 2) continue
         if (i >= 2 && (campos(l).size > 1 || nuevos.isNotEmpty())) break
     }
     if (valorCampo(0).let { it.isNotEmpty() && it != dni })
@@ -162,18 +164,32 @@ private fun ControlService.destinatario(t: JSONObject) {
     val total = campos(nodos()).size
     if (total <= 1 && nuevos.isEmpty())
         throw FallaRegistro("destinatario", "Shalom no mostró los datos del destinatario. ${resumen()}")
+    val nuevaPersona = hay(nodos(), "documento no registrado")
     val (paterno, materno) = Texto.apellidos(t.getString("apellidos"))
-    val datos = listOf(1 to t.getString("nombres"), 2 to paterno, 3 to materno, 4 to t.optString("celular").takeIf { it != "null" }.orEmpty())
-    for ((i, valor) in datos) {
-        // Un campo vacío muestra su etiqueta: solo se respeta lo que Shalom haya autocompletado
-        val actual = campos(nodos()).getOrNull(i) ?: continue
-        val texto = actual.text?.toString()?.trim().orEmpty()
-        val vacio = texto.isEmpty() || actual.isShowingHintText ||
-            listOf("nombre", "apellido", "celular", "telefono").any { it in Texto.norm(texto) }
-        if (vacio && valor.isNotBlank()) {
-            escribir(i, 0.61f + i * 0.085f, valor, exacto = false)
-            if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
+    val celular = t.optString("celular").takeIf { it != "null" }.orEmpty()
+    val datos = listOf("nombre" to t.getString("nombres"), "paterno" to paterno, "materno" to materno, "celular" to celular)
+    // Cada campo vacío se reconoce por su etiqueta (los apellidos van en la misma fila: el orden no es fiable)
+    fun indiceVacio(etiqueta: String) = campos(nodos()).indexOfFirst {
+        val texto = it.text?.toString()?.trim().orEmpty()
+        val vacio = texto.isEmpty() || it.isShowingHintText || etiqueta in Texto.norm(texto)
+        vacio && etiqueta in Texto.norm("${it.hintText ?: ""} $texto")
+    }
+    for ((etiqueta, valor) in datos) {
+        if (valor.isBlank()) continue
+        var i = indiceVacio(etiqueta)
+        for (espera in 0 until 4) {
+            if (i >= 0 || !nuevaPersona) break
+            Thread.sleep(700)
+            i = indiceVacio(etiqueta)
         }
+        if (i < 0) {
+            if (nuevaPersona && etiqueta != "celular" && etiqueta != "materno" && campos(nodos()).size < 3)
+                throw FallaRegistro("destinatario", "No apareció el campo «$etiqueta». ${resumen()}")
+            continue // Shalom ya lo tenía lleno
+        }
+        escribir(i, 0.61f, valor, exacto = false)
+        if (tecladoAbierto()) { performGlobalAction(GLOBAL_ACTION_BACK); Thread.sleep(700) }
+        if (indiceVacio(etiqueta) >= 0) throw FallaRegistro("destinatario", "No se llenó el campo «$etiqueta»")
     }
     boton("registrar destinatario")
     Thread.sleep(1500)
