@@ -87,11 +87,18 @@ private fun ControlService.irAlInicio() {
     throw FallaRegistro("inicio", "No llegué al inicio de Shalom. Pantalla: ${resumen()}")
 }
 
-private fun ControlService.elegirPaquete(paquete: String) {
+/** false = la app ya salió de «tipo de producto» (cambio de pantalla): no hay nada que elegir ni pulsar. */
+private fun ControlService.elegirPaquete(paquete: String, yaElegido: Boolean): Boolean {
     val buscado = Texto.tarjeta(paquete)
     val vistas = LinkedHashSet<String>()
     for (paso in 0..20) {
         val l = nodos()
+        val ahora = pantalla(l)
+        if (ahora != Pantalla.PRODUCTO && ahora != Pantalla.OTRA) {
+            // XXS viene marcado por defecto; otro tamaño debe haberse elegido antes de salir
+            if (yaElegido || buscado == Texto.tarjeta("XXS")) return false
+            throw FallaRegistro("paquete", "Shalom salió de «tipo de producto» sin elegir «$paquete»")
+        }
         val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }.width().coerceAtLeast(1)
         var centrada = false
         for (n in l) {
@@ -101,7 +108,7 @@ private fun ControlService.elegirPaquete(paquete: String) {
             vistas.add("${texto.take(40)} @$x%")
             if (Texto.esTarjeta(texto, buscado) && x in 30..70) centrada = true
         }
-        if (centrada) return
+        if (centrada) return true
         // Deslizamiento corto y lento, para avanzar de una tarjeta en una
         if (paso < 8) deslizar(0.70f, 0.30f, 0.40f) else deslizar(0.30f, 0.70f, 0.40f)
         Thread.sleep(1100)
@@ -175,6 +182,7 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
         irAlInicio()
         var anterior = Pantalla.OTRA
         var repetidas = 0
+        var paqueteElegido = false
         while (System.currentTimeMillis() < limite) {
             Thread.sleep(900)
             val l = nodos()
@@ -193,7 +201,11 @@ fun ControlService.registrar(t: JSONObject): JSONObject {
                     if (puntos != null) pulsar(puntos) else tocar(0.91f, 0.138f)
                 }
                 Pantalla.MENU -> boton("registra")
-                Pantalla.PRODUCTO -> { elegirPaquete(t.optString("paquete", "XXS")); boton("continuar") }
+                Pantalla.PRODUCTO -> if (elegirPaquete(t.optString("paquete", "XXS"), paqueteElegido)) {
+                    paqueteElegido = true
+                    boton("continuar")
+                    Thread.sleep(1500) // la pantalla anterior sigue visible durante la transición
+                }
                 Pantalla.RUTA -> {
                     val resumenRuta = Texto.norm(l.joinToString("\n") { textoDe(it) })
                     if (l.any { Texto.norm(textoDe(it)).startsWith("cambia") }) {
