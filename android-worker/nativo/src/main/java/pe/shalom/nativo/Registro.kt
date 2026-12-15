@@ -59,6 +59,16 @@ private fun ControlService.pantalla(l: List<AccessibilityNodeInfo>): Pantalla {
 fun ControlService.enRegistro(l: List<AccessibilityNodeInfo>) =
     pantalla(l) !in setOf(Pantalla.INICIO, Pantalla.OTRA)
 
+/** La app Shalom ignora a veces el «atrás» del teléfono: se toca su flecha de arriba a la izquierda. */
+fun ControlService.flechaAtras() {
+    val pantalla = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }
+    val flecha = nodos().firstOrNull {
+        val r = caja(it)
+        it.isClickable && r.centerX() < pantalla.width() * 0.22f && r.centerY() < pantalla.height() * 0.15f
+    }
+    if (flecha != null) caja(flecha).let { tocarPixel(it.exactCenterX(), it.exactCenterY()) } else tocar(0.14f, 0.095f)
+}
+
 private fun ControlService.irAlInicio() {
     val lanzar = packageManager.getLaunchIntentForPackage(ControlService.SHALOM)
         ?: throw FallaRegistro("app", "La app Shalom no está instalada")
@@ -67,10 +77,11 @@ private fun ControlService.irAlInicio() {
         Thread.sleep(900)
         val l = nodos()
         when (pantalla(l)) {
-            Pantalla.INICIO -> return
+            // Desde «tipo de producto» ya se puede registrar (es como queda tras «Registrar otro envío»)
+            Pantalla.INICIO, Pantalla.PRODUCTO -> return
             Pantalla.OTRA -> Unit // cargando
             Pantalla.EXITO_DIALOGO -> nodo(l, "ok")?.let { pulsar(it) }
-            else -> performGlobalAction(GLOBAL_ACTION_BACK)
+            else -> flechaAtras()
         }
     }
     throw FallaRegistro("inicio", "No llegué al inicio de Shalom. Pantalla: ${resumen()}")

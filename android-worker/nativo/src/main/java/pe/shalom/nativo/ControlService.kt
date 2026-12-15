@@ -133,7 +133,7 @@ class ControlService : AccessibilityService() {
             c.connectTimeout = 15_000
             c.readTimeout = 45_000
             c.setRequestProperty("X-Worker-Key", clave)
-            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.4")
+            c.setRequestProperty("X-Worker-Info", "Shalom Worker Nativo 0.5")
             if (cuerpo != null) {
                 c.doOutput = true
                 c.setRequestProperty("Content-Type", "application/json; charset=utf-8")
@@ -236,7 +236,7 @@ class ControlService : AccessibilityService() {
             // Solo se retrocede desde un resultado: desde el formulario se cerraría la app
             if (esResultado(l)) volverAlFormulario()
             else if (enFormulario(l)) return
-            else if (enRegistro(l)) performGlobalAction(GLOBAL_ACTION_BACK)
+            else if (enRegistro(l)) flechaAtras()
         }
         throw Exception("No llegué al formulario. Pantalla: ${resumen()}")
     }
