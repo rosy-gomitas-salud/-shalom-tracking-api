@@ -30,4 +30,8 @@ object Texto {
         val p = norm(paquete)
         return if (p == "sobre" || p.startsWith("caja")) p else "caja paquete $p"
     }
+
+    /** «caja paquete xxs 15 x 20…» es la tarjeta XXS; «…xs» o «…s» no lo son. */
+    fun esTarjeta(texto: String, buscada: String): Boolean =
+        Regex("(^|[^a-z])" + Regex.escape(buscada) + "(?![a-z])").containsMatchIn(norm(texto))
 }

@@ -78,18 +78,25 @@ private fun ControlService.irAlInicio() {
 
 private fun ControlService.elegirPaquete(paquete: String) {
     val buscado = Texto.tarjeta(paquete)
+    val vistas = LinkedHashSet<String>()
     for (paso in 0..20) {
         val l = nodos()
-        val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }.width()
-        val centrada = l.any {
-            val primera = Texto.norm(textoDe(it).trim().substringBefore('\n'))
-            primera == buscado && caja(it).centerX() in (ancho * 3 / 10)..(ancho * 7 / 10)
+        val ancho = Rect().also { rootInActiveWindow?.getBoundsInScreen(it) }.width().coerceAtLeast(1)
+        var centrada = false
+        for (n in l) {
+            val texto = Texto.norm(textoDe(n))
+            if ("caja" !in texto && "sobre" !in texto) continue
+            val x = caja(n).centerX() * 100 / ancho
+            vistas.add("${texto.take(40)} @$x%")
+            if (Texto.esTarjeta(texto, buscado) && x in 30..70) centrada = true
         }
         if (centrada) return
-        if (paso < 7) deslizar(0.8f, 0.2f, 0.36f) else deslizar(0.2f, 0.8f, 0.36f)
-        Thread.sleep(900)
+        // Deslizamiento corto y lento, para avanzar de una tarjeta en una
+        if (paso < 8) deslizar(0.70f, 0.30f, 0.40f) else deslizar(0.30f, 0.70f, 0.40f)
+        Thread.sleep(1100)
     }
-    throw FallaRegistro("paquete", "No encontré el tipo de paquete «$paquete»")
+    val detalle = vistas.joinToString("; ").ifBlank { resumen() }
+    throw FallaRegistro("paquete", "No encontré «$paquete». Vi: ${detalle.take(230)}")
 }
 
 private fun ControlService.elegirAgencia(campo: Int, nombre: String) {

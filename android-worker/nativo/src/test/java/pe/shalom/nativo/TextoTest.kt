@@ -28,4 +28,10 @@ class TextoTest {
         assertEquals("caja paquete xxs", Texto.tarjeta("XXS"))
         assertEquals("sobre", Texto.tarjeta("Sobre"))
     }
+
+    @Test fun tarjetaExacta() {
+        assertTrue(Texto.esTarjeta("Caja Paquete XXS\n15 x 20", "caja paquete xxs"))
+        assertFalse(Texto.esTarjeta("Caja Paquete XS", "caja paquete xxs"))
+        assertFalse(Texto.esTarjeta("Caja Paquete XXS", "caja paquete s"))
+    }
 }
