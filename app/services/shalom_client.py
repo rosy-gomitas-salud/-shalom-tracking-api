@@ -405,6 +405,11 @@ def normalizar_shalom(candidatos: list[Any]) -> dict[str, Any] | None:
                 "lugar": _campo(e, CLAVES_ETAPA_LUGAR),
             })
     movs = ordenar_movimientos(movs)
+    # La app nativa marca como "registrado" todo estado que no reconoce. Si el título
+    # leído dice otra cosa, no se inventa esa etapa: se entrega el título tal cual.
+    if (msg_etapas is not None and [m["descripcion"] for m in movs] == ["Registrado"]
+            and "registr" not in str(msg_etapas).lower()):
+        movs = []
 
     entregado = isinstance(etapas.get("entregado"), dict) and etapas["entregado"].get("fecha")
     estado = "Entregado" if entregado else (msg_etapas or (movs[-1]["descripcion"] if movs else None))
